@@ -232,6 +232,70 @@ class TestFetchStatus(unittest.TestCase):
         self.assertEqual(games[0]["status"], "FINAL")
         self.assertEqual(games[0]["goals"], [])
 
+    def test_live_refresh_preserves_failed_league_and_returns_only_fresh_games(self):
+        cached_nhl = {"league": "NHL", "game_id": "cached-nhl"}
+        cached_pwhl = {"league": "PWHL", "game_id": "cached-pwhl"}
+        fresh_pwhl = {"league": "PWHL", "game_id": "fresh-pwhl"}
+
+        with (
+            patch.object(led_data, "get_nhl_games_with_status", return_value=([], False)),
+            patch.object(led_data, "get_pwhl_games_with_status", return_value=([fresh_pwhl], True)),
+        ):
+            merged, fresh = led_data.get_games_with_fetch_status(
+                [cached_nhl, cached_pwhl], "LIVE"
+            )
+
+        self.assertEqual(merged, [cached_nhl, fresh_pwhl])
+        self.assertEqual(fresh, [fresh_pwhl])
+
+    def test_live_successful_empty_schedule_clears_that_league_cache(self):
+        cached_nhl = {"league": "NHL", "game_id": "cached-nhl"}
+        cached_pwhl = {"league": "PWHL", "game_id": "cached-pwhl"}
+
+        with (
+            patch.object(led_data, "get_nhl_games_with_status", return_value=([], True)),
+            patch.object(led_data, "get_pwhl_games_with_status", return_value=([], False)),
+        ):
+            merged, fresh = led_data.get_games_with_fetch_status(
+                [cached_nhl, cached_pwhl], "LIVE"
+            )
+
+        self.assertEqual(merged, [cached_pwhl])
+        self.assertEqual(fresh, [])
+
+    def test_morning_refresh_preserves_failed_league_and_returns_fresh_games(self):
+        cached_nhl = {"league": "NHL", "game_id": "cached-final-nhl"}
+        cached_pwhl = {"league": "PWHL", "game_id": "cached-final-pwhl"}
+        fresh_nhl = {"league": "NHL", "game_id": "fresh-final-nhl"}
+
+        with patch.object(
+            led_data,
+            "get_previous_day_final_games",
+            return_value=([fresh_nhl], True, False),
+        ):
+            merged, fresh = led_data.get_games_with_fetch_status(
+                [cached_nhl, cached_pwhl], "MORNING_RESULTS"
+            )
+
+        self.assertEqual(merged, [fresh_nhl, cached_pwhl])
+        self.assertEqual(fresh, [fresh_nhl])
+
+    def test_morning_successful_empty_league_clears_its_cache(self):
+        cached_nhl = {"league": "NHL", "game_id": "cached-final-nhl"}
+        cached_pwhl = {"league": "PWHL", "game_id": "cached-final-pwhl"}
+
+        with patch.object(
+            led_data,
+            "get_previous_day_final_games",
+            return_value=([], True, False),
+        ):
+            merged, fresh = led_data.get_games_with_fetch_status(
+                [cached_nhl, cached_pwhl], "MORNING_RESULTS"
+            )
+
+        self.assertEqual(merged, [cached_pwhl])
+        self.assertEqual(fresh, [])
+
     def test_legacy_functions_keep_list_return_types(self):
         with patch.object(led_data, "get_nhl_games", return_value=[]):
             self.assertIsInstance(led_data.get_nhl_games(), list)

@@ -18,10 +18,7 @@
 
 import time
 
-from led_data import (
-    get_all_games,
-    get_previous_day_final_games,
-)
+from led_data import get_games_with_fetch_status
 
 from scheduler import get_display_mode
 
@@ -151,22 +148,15 @@ def main():
                     # MORNING RESULTS
                     # ------------------------------------------------
 
-                    if mode == "MORNING_RESULTS":
-
-                        new_games = (
-                            get_previous_day_final_games()
-                        )
-
-                    # ------------------------------------------------
-                    # NORMAL LIVE MODE
-                    # ------------------------------------------------
-
-                    else:
-
-                        new_games = get_all_games()
+                    new_games, fresh_games = get_games_with_fetch_status(
+                        cached_games=games,
+                        mode=mode,
+                    )
 
                     if new_games is None:
                         new_games = []
+                    if fresh_games is None:
+                        fresh_games = []
 
                     # =================================================
                     # GOAL DETECTION
@@ -176,7 +166,7 @@ def main():
 
                     if mode == "LIVE":
 
-                        for game in new_games:
+                        for game in fresh_games:
 
                             game_id = game.get(
                                 "game_id"

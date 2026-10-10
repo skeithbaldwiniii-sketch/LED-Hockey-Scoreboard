@@ -1351,6 +1351,52 @@ def get_previous_day_final_games(return_status=False):
     return final_games
 
 
+def get_games_with_fetch_status(cached_games, mode):
+    """
+    Refresh games without discarding a league's cache on fetch failure.
+
+    Returns (merged_games, fresh_games). ``merged_games`` includes cached
+    games for any league whose schedule request failed. ``fresh_games`` only
+    contains games from successful schedule requests and is intended for
+    side effects such as live goal detection.
+    """
+    if mode == "MORNING_RESULTS":
+        fetched_games, nhl_ok, pwhl_ok = get_previous_day_final_games(
+            return_status=True
+        )
+        fetched_nhl = [
+            game for game in fetched_games if game.get("league") == "NHL"
+        ]
+        fetched_pwhl = [
+            game for game in fetched_games if game.get("league") == "PWHL"
+        ]
+    else:
+        fetched_nhl, nhl_ok = get_nhl_games_with_status()
+        fetched_pwhl, pwhl_ok = get_pwhl_games_with_status()
+        fetched_games = []
+        if nhl_ok:
+            fetched_games.extend(fetched_nhl)
+        if pwhl_ok:
+            fetched_games.extend(fetched_pwhl)
+
+    merged_games = merge_games_with_fetch_status(
+        cached_games=cached_games,
+        fetched_nhl=fetched_nhl,
+        nhl_ok=nhl_ok,
+        fetched_pwhl=fetched_pwhl,
+        pwhl_ok=pwhl_ok,
+    )
+
+    # Only successful fetches are eligible to trigger fresh-data side effects.
+    fresh_games = []
+    if nhl_ok:
+        fresh_games.extend(fetched_nhl)
+    if pwhl_ok:
+        fresh_games.extend(fetched_pwhl)
+
+    return merged_games, fresh_games
+
+
 # ============================================================
 # TEST
 # ============================================================
