@@ -1025,6 +1025,68 @@ def draw_league(frame, league):
 
 
 # ============================================================
+# DISPLAY TEAM NAME
+# ============================================================
+
+NHL_DISPLAY_CODES = {
+    "Anaheim Ducks": "ANA",
+    "Boston Bruins": "BOS",
+    "Buffalo Sabres": "BUF",
+    "Calgary Flames": "CGY",
+    "Carolina Hurricanes": "CAR",
+    "Chicago Blackhawks": "CHI",
+    "Colorado Avalanche": "COL",
+    "Columbus Blue Jackets": "CBJ",
+    "Dallas Stars": "DAL",
+    "Detroit Red Wings": "DET",
+    "Edmonton Oilers": "EDM",
+    "Florida Panthers": "FLA",
+    "Los Angeles Kings": "LAK",
+    "Minnesota Wild": "MIN",
+    "Montréal Canadiens": "MTL",
+    "Montreal Canadiens": "MTL",
+    "Nashville Predators": "NSH",
+    "New Jersey Devils": "NJD",
+    "New York Islanders": "NYI",
+    "New York Rangers": "NYR",
+    "Ottawa Senators": "OTT",
+    "Philadelphia Flyers": "PHI",
+    "Pittsburgh Penguins": "PIT",
+    "Seattle Kraken": "SEA",
+    "San Jose Sharks": "SJS",
+    "St Louis Blues": "STL",
+    "St. Louis Blues": "STL",
+    "Tampa Bay Lightning": "TBL",
+    "Toronto Maple Leafs": "TOR",
+    "Utah Mammoth": "UTA",
+    "Vancouver Canucks": "VAN",
+    "Vegas Golden Knights": "VGK",
+    "Washington Capitals": "WSH",
+    "Winnipeg Jets": "WPG",
+}
+
+
+def display_team_name(team, league=None):
+    """
+    Return the compact display name used by the 64x32 LED.
+
+    NHL games use the standard three-letter team code.
+    PWHL and unknown names remain unchanged.
+    """
+
+    if not team:
+        return ""
+
+    if league == "NHL":
+        return NHL_DISPLAY_CODES.get(
+            team,
+            team
+        )
+
+    return team
+
+
+# ============================================================
 # PREGAME
 # ============================================================
 
@@ -1033,24 +1095,47 @@ def render_pregame(game):
     frame = new_frame()
 
     league = game.get("league", "")
-    away = game.get("away", "")
-    home = game.get("home", "")
+    away = display_team_name(
+        game.get("away", ""),
+        league
+    )
+    home = display_team_name(
+        game.get("home", ""),
+        league
+    )
     start_time = game.get("start_time")
 
-    draw_league(frame, league)
+    draw_league(
+        frame,
+        league
+    )
 
     # --------------------------------------------------------
     # Team colors
+    #
+    # Use the compact display code so the existing TEAM_COLORS
+    # table continues to work.
     # --------------------------------------------------------
 
-    away_color = get_team_color(away, league)
-    home_color = get_team_color(home, league)
+    away_color = get_team_color(
+        away,
+        league
+    )
+
+    home_color = get_team_color(
+        home,
+        league
+    )
 
     # --------------------------------------------------------
     # Team positions
     #
-    # Left team occupies roughly x=2..25
-    # Right team occupies roughly x=39..62
+    # Left team: x=0..27
+    # Center @:   x=31
+    # Right team: x=37..63
+    #
+    # Three-letter NHL codes fit comfortably in their
+    # respective areas.
     # --------------------------------------------------------
 
     away_width = text_width(
@@ -1063,8 +1148,15 @@ def render_pregame(game):
         FONT_5X7
     )
 
-    away_x = (27 - away_width) // 2
-    home_x = 37 + ((27 - home_width) // 2)
+    away_x = max(
+        0,
+        (27 - away_width) // 2
+    )
+
+    home_x = 37 + max(
+        0,
+        (27 - home_width) // 2
+    )
 
     draw_text(
         frame,
@@ -1131,6 +1223,11 @@ def render_live(game):
     away = game.get("away", "")
     home = game.get("home", "")
 
+    # Use compact NHL display codes for the 64x32 scoreboard.
+    # Keep the original full names in the game data for API matching.
+    display_away = display_team_name(away, league)
+    display_home = display_team_name(home, league)
+
     away_score = game.get("away_score", 0)
     home_score = game.get("home_score", 0)
 
@@ -1150,7 +1247,7 @@ def render_live(game):
         frame,
         2,
         13,
-        away,
+        display_away,
         away_color
     )
 
@@ -1168,7 +1265,7 @@ def render_live(game):
         frame,
         47,
         13,
-        home,
+        display_home,
         home_color
     )
 
@@ -1176,7 +1273,19 @@ def render_live(game):
     # Period / clock
     # --------------------------------------------------------
 
-    if period is not None and clock:
+    if game.get("in_intermission", False):
+
+        status = fit_text("INTERMISSION", 60, FONT_3X5)
+
+        draw_text_center(
+            frame,
+            23,
+            status,
+            YELLOW,
+            FONT_3X5
+        )
+
+    elif period is not None and clock:
 
         status = f"P{period} {clock}"
 
@@ -1195,13 +1304,18 @@ def render_live(game):
 # FINAL
 # ============================================================
 
-def render_final(game):
+def render_final(game, scorer=None):
 
     frame = new_frame()
 
     league = game.get("league", "")
     away = game.get("away", "")
     home = game.get("home", "")
+
+    # Use compact display codes for the 64x32 scoreboard.
+    # Keep the original full names in the game data.
+    display_away = display_team_name(away, league)
+    display_home = display_team_name(home, league)
 
     away_score = game.get("away_score", 0)
     home_score = game.get("home_score", 0)
@@ -1221,7 +1335,7 @@ def render_final(game):
         frame,
         2,
         14,
-        away,
+        display_away,
         away_color
     )
 
@@ -1237,9 +1351,27 @@ def render_final(game):
         frame,
         47,
         14,
-        home,
+        display_home,
         home_color
     )
+
+    # --------------------------------------------------------
+    # GOAL SCORER
+    # --------------------------------------------------------
+
+    if scorer:
+        scorer_name = format_scorer_name(scorer.get("scorer", ""))
+        scoring_team = scorer.get("team", "")
+        scorer_color = get_team_color(scoring_team, league)
+
+        if scorer_name:
+            draw_text_center(
+                frame,
+                24,
+                scorer_name,
+                scorer_color,
+                FONT_3X5
+            )
 
     return frame
 
@@ -1249,10 +1381,18 @@ def render_final(game):
 # ============================================================
 
 def format_scorer_name(name):
-    """Format a full player name as first initial + last name."""
+    """Format a full player name as first initial + last name.
+
+    Normalize accented characters to ASCII for reliable LED display.
+    """
 
     if not name:
         return ""
+
+    import unicodedata
+
+    name = unicodedata.normalize("NFKD", name)
+    name = name.encode("ascii", "ignore").decode("ascii")
 
     parts = name.strip().split()
 
@@ -1392,6 +1532,67 @@ def render_goal(game, goal):
             WHITE,
             FONT_3X5
         )
+
+    return frame
+
+
+def render_goal_spotlight(game, goal):
+    """Render a compact player-focused goal card on the right panel."""
+    frame = new_frame()
+
+    league = game.get("league", "")
+    team = goal.get("team", "")
+    scorer = format_scorer_name(goal.get("scorer") or "Unknown")
+    assists = [
+        format_scorer_name(name)
+        for name in (goal.get("assists") or [])
+        if name
+    ]
+    period = goal.get("period")
+    clock = goal.get("time")
+
+    # Header
+    draw_text_center(frame, 1, "LATEST GOAL", YELLOW, FONT_3X5)
+
+    # Scorer takes the place previously occupied by the team-name row.
+    team_color = get_team_color(team, league) if team else WHITE
+    scorer_text = fit_text(scorer, 62, FONT_3X5)
+    draw_text_center(frame, 8, scorer_text, team_color, FONT_3X5)
+
+    # Each assist gets its own row where possible.
+    if assists:
+        if len(assists) == 1:
+            draw_text_center(
+                frame, 17, fit_text(assists[0], 64, FONT_3X5),
+                WHITE, FONT_3X5,
+            )
+        else:
+            draw_text_center(
+                frame, 15, fit_text(assists[0], 64, FONT_3X5),
+                WHITE, FONT_3X5,
+            )
+            draw_text_center(
+                frame, 21, fit_text(assists[1], 64, FONT_3X5),
+                WHITE, FONT_3X5,
+            )
+            if len(assists) > 2:
+                draw_text_center(
+                    frame, 26, fit_text("+" + str(len(assists) - 2) + " MORE", 62, FONT_3X5),
+                    GRAY, FONT_3X5,
+                )
+    else:
+        draw_text_center(frame, 19, "UNASSISTED", GRAY, FONT_3X5)
+
+    # Period and game clock stay at the bottom.
+    if period is not None and clock:
+        status = f"P{period} {clock}"
+    elif period is not None:
+        status = f"PERIOD {period}"
+    else:
+        status = ""
+
+    if status:
+        draw_text_center(frame, 27, status, GRAY, FONT_3X5)
 
     return frame
 

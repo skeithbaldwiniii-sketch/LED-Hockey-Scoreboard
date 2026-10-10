@@ -75,97 +75,107 @@ _score_cache = {}
 _goal_cache = {}
 
 
+
+def merge_games_with_fetch_status(
+    cached_games,
+    fetched_nhl,
+    nhl_ok,
+    fetched_pwhl,
+    pwhl_ok,
+):
+    """Replace successfully fetched leagues while preserving failed ones."""
+    cached_nhl = [
+        game for game in cached_games
+        if game.get("league") == "NHL"
+    ]
+    cached_pwhl = [
+        game for game in cached_games
+        if game.get("league") == "PWHL"
+    ]
+
+    nhl_games = fetched_nhl if nhl_ok else cached_nhl
+    pwhl_games = fetched_pwhl if pwhl_ok else cached_pwhl
+
+    return nhl_games + pwhl_games
+
+
 # ============================================================
 # NHL
 # ============================================================
 
 def get_nhl_games():
     """
-    Retrieve today's NHL games.
+    Retrieve the NHL games for the active scoreboard schedule date.
 
+    Keep the previous evening's schedule during the midnight hour,
+    since the scoreboard's awake cycle ends at 1:00 AM Eastern.
     Play-by-play is only requested when a live game's
     score changes.
     """
 
+    from datetime import timedelta
+
+    now = datetime.now(EST)
+    schedule_date = now.date()
+
+    if now.hour == 0:
+        schedule_date -= timedelta(days=1)
+
     try:
+        nhl_date_url = (
+            f"https://api-web.nhle.com/v1/score/{schedule_date}"
+        )
 
         response = session.get(
-            NHL_SCOREBOARD_URL,
+            nhl_date_url,
             timeout=10
         )
 
         response.raise_for_status()
-
         data = response.json()
 
     except Exception as e:
-
-        print(
-            f"NHL API error: {e}"
-        )
-
+        print(f"NHL API error: {e}")
         return []
-
-
-    today = datetime.now(
-        EST
-    ).date()
-
 
     games = []
 
+    for game in data.get("games", []):
+        game_data = build_nhl_game(game)
 
-    # ========================================================
-    # TODAY
-    # ========================================================
-
-    for day in data.get(
-        "gamesByDate",
-        []
-    ):
-
-        try:
-
-            game_date = datetime.strptime(
-                day["date"],
-                "%Y-%m-%d"
-            ).date()
-
-        except (
-            KeyError,
-            ValueError
-        ):
-
-            continue
-
-
-        if game_date != today:
-
-            continue
-
-
-        # ====================================================
-        # GAMES
-        # ====================================================
-
-        for game in day.get(
-            "games",
-            []
-        ):
-
-            game_data = build_nhl_game(
-                game
-            )
-
-
-            if game_data:
-
-                games.append(
-                    game_data
-                )
-
+        if game_data:
+            games.append(game_data)
 
     return games
+
+
+def get_nhl_games_with_status():
+    """Return (games, success) for the NHL schedule request."""
+    from datetime import timedelta
+
+    now = datetime.now(EST)
+    schedule_date = now.date()
+
+    if now.hour == 0:
+        schedule_date -= timedelta(days=1)
+
+    try:
+        url = f"https://api-web.nhle.com/v1/score/{schedule_date}"
+        response = session.get(url, timeout=10)
+        response.raise_for_status()
+        data = response.json()
+    except Exception as exc:
+        print(f"NHL API error: {exc}")
+        return [], False
+
+    games = []
+    for game in data.get("games", []):
+        game_data = build_nhl_game(game)
+        if game_data:
+            games.append(game_data)
+
+    return games, True
+
 
 
 # ============================================================
@@ -261,6 +271,10 @@ def build_nhl_game(game):
 
 
         if utc_time:
+
+            game_data[
+                "start_time_utc"
+            ] = utc_time
 
             try:
 
@@ -430,7 +444,7 @@ def build_nhl_game(game):
 # NHL LATEST GOAL
 # ============================================================
 
-def get_latest_nhl_goal(game):
+def get_latest_nhl_goal(game, return_all=False):
     """
     Retrieve the most recent NHL goal from play-by-play.
     """
@@ -633,6 +647,9 @@ def get_latest_nhl_goal(game):
                 "eventId"
             ),
 
+            "x": details.get("xCoord"),
+            "y": details.get("yCoord"),
+
             "team": goal_team,
 
             "scorer": player_lookup.get(
@@ -649,9 +666,10 @@ def get_latest_nhl_goal(game):
 
 
     if not goals:
-
         return None
 
+    if return_all:
+        return goals
 
     return goals[-1]
 
@@ -728,6 +746,37 @@ def get_pwhl_games():
 
 
     return normalized_games
+
+
+def get_pwhl_games_with_status():
+    """Return (games, success) for the PWHL schedule request."""
+    try:
+        response = session.get(PWHL_SCHEDULE_URL, timeout=10)
+        response.raise_for_status()
+        schedule_data = response.json()
+    except Exception as exc:
+        print(f"PWHL API error: {exc}")
+        return [], False
+
+    games = (
+        schedule_data
+        .get("SiteKit", {})
+        .get("Schedule", [])
+    )
+
+    today = datetime.now(EST).strftime("%Y-%m-%d")
+    normalized_games = []
+
+    for game in games:
+        if game.get("date_played", "") != today:
+            continue
+
+        game_data = build_pwhl_game(game)
+        if game_data:
+            normalized_games.append(game_data)
+
+    return normalized_games, True
+
 
 
 # ============================================================
@@ -991,7 +1040,7 @@ def extract_pwhl_start_time(game):
 # PWHL LATEST GOAL
 # ============================================================
 
-def get_latest_pwhl_goal(game_id):
+def get_latest_pwhl_goal(game_id, return_all=False):
     """
     Retrieve the most recent PWHL goal.
     """
@@ -1033,13 +1082,18 @@ def get_latest_pwhl_goal(game_id):
 
 
     PWHL_TEAM_IDS = {
-
         "1": "BOS",
         "2": "MIN",
         "3": "MTL",
         "4": "NY",
         "5": "OTT",
-        "6": "TOR"
+        "6": "TOR",
+        "8": "SEA",
+        "9": "VAN",
+        "10": "DET",
+        "11": "HAM",
+        "12": "VEG",
+        "13": "SJ",
     }
 
 
@@ -1136,6 +1190,9 @@ def get_latest_pwhl_goal(game_id):
         return None
 
 
+    if return_all:
+        return goals
+
     return goals[-1]
 
 
@@ -1164,7 +1221,7 @@ def get_all_games():
     return games
 
 
-def get_previous_day_final_games():
+def get_previous_day_final_games(return_status=False):
     """
     Retrieve completed NHL and PWHL games from the previous
     calendar day.
@@ -1180,6 +1237,9 @@ def get_previous_day_final_games():
     )
 
     final_games = []
+
+    nhl_ok = False
+    pwhl_ok = False
 
     # ========================================================
     # NHL
@@ -1199,6 +1259,8 @@ def get_previous_day_final_games():
         response.raise_for_status()
         data = response.json()
 
+        nhl_ok = True
+
         for game in data.get("games", []):
 
             game_data = build_nhl_game(game)
@@ -1206,11 +1268,19 @@ def get_previous_day_final_games():
             if not game_data:
                 continue
 
-            if game.get("gameState") == "FINAL":
+            if game.get("gameState") in ("FINAL", "OFF"):
                 game_data["status"] = "FINAL"
+                try:
+                    game_data["goals"] = (
+                        get_latest_nhl_goal(game, return_all=True) or []
+                    )
+                except Exception as e:
+                    print(f"NHL goal lookup error: {e}")
+                    game_data["goals"] = []
                 final_games.append(game_data)
 
     except Exception as e:
+        nhl_ok = False
 
         print(
             f"NHL previous-day API error: {e}"
@@ -1229,6 +1299,8 @@ def get_previous_day_final_games():
 
         response.raise_for_status()
         schedule_data = response.json()
+
+        pwhl_ok = True
 
         games = (
             schedule_data
@@ -1254,13 +1326,27 @@ def get_previous_day_final_games():
                 continue
 
             if game_data.get("status") == "FINAL":
+                try:
+                    game_data["goals"] = (
+                        get_latest_pwhl_goal(
+                            game_data["game_id"],
+                            return_all=True
+                        ) or []
+                    )
+                except Exception as e:
+                    print(f"PWHL goal lookup error: {e}")
+                    game_data["goals"] = []
                 final_games.append(game_data)
 
     except Exception as e:
+        pwhl_ok = False
 
         print(
             f"PWHL previous-day API error: {e}"
         )
+
+    if return_status:
+        return final_games, nhl_ok, pwhl_ok
 
     return final_games
 

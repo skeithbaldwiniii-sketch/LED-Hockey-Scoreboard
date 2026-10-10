@@ -42,6 +42,7 @@ from led_pi import PiLEDDisplay
 DATA_REFRESH_SECONDS = 10
 CAROUSEL_SECONDS = 5
 GOAL_ALERT_SECONDS = 8
+MORNING_SCORER_SECONDS = 3
 
 
 # ============================================================
@@ -66,9 +67,12 @@ def main():
 
     games = []
     current_index = 0
+    morning_scorer_index = 0
+    morning_game_key = None
 
     last_data_refresh = 0
     last_carousel_change = time.monotonic()
+    last_morning_change = time.monotonic()
 
     goal_alert = None
     goal_alert_until = 0
@@ -104,8 +108,11 @@ def main():
                 # Reset display state when changing modes.
                 games = []
                 current_index = 0
+                morning_scorer_index = 0
+                morning_game_key = None
                 last_data_refresh = 0
                 last_carousel_change = time.monotonic()
+                last_morning_change = time.monotonic()
 
                 goal_alert = None
                 goal_alert_until = 0
@@ -342,12 +349,60 @@ def main():
             # CAROUSEL
             # ====================================================
 
-            if (
+            if mode == "MORNING_RESULTS":
+                game = games[current_index]
+                goals = game.get("goals") or []
+
+                # Restart timing only when the selected game or
+                # its scorer list changes, not on each data refresh.
+                game_key = (
+                    game.get("league"),
+                    game.get("game_id"),
+                    tuple(
+                        (goal.get("goal_id"), goal.get("scorer"))
+                        for goal in goals
+                    ),
+                )
+                if game_key != morning_game_key:
+                    morning_game_key = game_key
+                    morning_scorer_index = 0
+                    last_morning_change = time.monotonic()
+
+                if goals:
+                    if morning_scorer_index >= len(goals):
+                        morning_scorer_index = 0
+
+                    if (
+                        time.monotonic() - last_morning_change
+                        >= MORNING_SCORER_SECONDS
+                    ):
+                        morning_scorer_index += 1
+
+                        if morning_scorer_index >= len(goals):
+                            current_index = (
+                                current_index + 1
+                            ) % len(games)
+                            morning_scorer_index = 0
+
+                        last_morning_change = time.monotonic()
+                else:
+                    morning_scorer_index = 0
+
+                    if (
+                        time.monotonic() - last_morning_change
+                        >= CAROUSEL_SECONDS
+                    ):
+                        current_index = (
+                            current_index + 1
+                        ) % len(games)
+                        last_morning_change = time.monotonic()
+
+            elif (
                 time.monotonic()
                 - last_carousel_change
                 >= CAROUSEL_SECONDS
             ):
-
+                # Preserve the existing LIVE carousel behavior.
                 current_index = (
                     current_index + 1
                 ) % len(games)
@@ -356,17 +411,19 @@ def main():
                     time.monotonic()
                 )
 
-            # ====================================================
             # RENDER CURRENT GAME
             # ====================================================
 
             game = games[current_index]
 
             if mode == "MORNING_RESULTS":
+                goals = game.get("goals") or []
+                scorer = None
 
-                frame = render_final(
-                    game
-                )
+                if goals and morning_scorer_index < len(goals):
+                    scorer = goals[morning_scorer_index]
+
+                frame = render_final(game, scorer)
 
             else:
 

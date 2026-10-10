@@ -69,3 +69,6 @@ pwhl_pbp_dump.json
 
 # Local hardware/test output
 hardware_test/
+
+# Local odds API runtime cache
+odds_cache.json
