@@ -209,6 +209,11 @@ def get_nhl_games_with_status():
     goal_cache_before = _goal_cache.copy()
 
     try:
+        # Validate the complete batch before processing games.
+        for game in raw_games:
+            _validate_nhl_game_record(game)
+
+        # All records passed validation.
         for game in raw_games:
             game_data = build_nhl_game(game)
 
@@ -263,6 +268,74 @@ def _parse_game_score(value, allow_missing=False):
         raise ValueError("Game score cannot be negative")
 
     return score
+
+def _validate_nhl_game_record(game):
+    """
+    Validate essential NHL game fields without network
+    requests or cache modifications.
+    """
+
+    game_id = game["id"]
+
+    if (
+        isinstance(game_id, bool)
+        or not isinstance(game_id, (int, str))
+        or game_id == ""
+    ):
+        raise ValueError("Invalid NHL game ID")
+
+    game_state = game.get("gameState", "")
+
+    valid_states = {
+        "FUT", "PRE", "LIVE",
+        "CRIT", "FINAL", "OFF",
+    }
+
+    if game_state not in valid_states:
+        raise ValueError(
+            f"Unsupported NHL game state: {game_state!r}"
+        )
+
+    allow_missing = game_state in ("FUT", "PRE")
+
+    for team_key in ("awayTeam", "homeTeam"):
+        team = game[team_key]
+
+        if not isinstance(team, dict):
+            raise ValueError(
+                f"Invalid NHL team object: {team_key}"
+            )
+
+        abbrev = team["abbrev"]
+
+        if not isinstance(abbrev, str) or not abbrev.strip():
+            raise ValueError(
+                f"Invalid NHL abbreviation: {team_key}"
+            )
+
+        _parse_game_score(
+            team.get("score"),
+            allow_missing=allow_missing,
+        )
+
+    if game_state in ("FUT", "PRE"):
+        start_time = game.get("startTimeUTC")
+
+        if start_time is not None and not isinstance(
+            start_time, str
+        ):
+            raise ValueError("Invalid NHL start time")
+
+    if game_state in ("LIVE", "CRIT"):
+        for field in ("periodDescriptor", "clock"):
+            value = game.get(field)
+
+            if value is not None and not isinstance(
+                value, dict
+            ):
+                raise ValueError(
+                    f"Invalid NHL {field} payload"
+                )
 
 # ============================================================
 # BUILD NHL GAME

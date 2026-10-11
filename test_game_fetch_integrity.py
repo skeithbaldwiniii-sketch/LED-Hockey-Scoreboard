@@ -772,3 +772,56 @@ def test_nhl_live_nullable_clock_and_period(
 
     assert led_data._score_cache[game_id] == (2, 1)
     goal_lookup.assert_called_once()
+
+
+def test_invalid_nhl_batch_skips_goal_lookup(monkeypatch):
+    """Reject malformed schedules before requesting goal details."""
+
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(led_data, "_score_cache", {})
+    monkeypatch.setattr(led_data, "_goal_cache", {})
+
+    payload = {
+        "games": [
+            {
+                "id": 999951,
+                "awayTeam": {"abbrev": "BOS", "score": 2},
+                "homeTeam": {"abbrev": "NYR", "score": 1},
+                "gameState": "LIVE",
+                "periodDescriptor": {"number": 2},
+                "clock": {"timeRemaining": "08:35"},
+            },
+            {
+                "id": 999952,
+                "awayTeam": {"score": 0},
+                "homeTeam": {"abbrev": "TBL", "score": 0},
+                "gameState": "FUT",
+            },
+        ]
+    }
+
+    monkeypatch.setattr(
+        led_data.session,
+        "get",
+        lambda *args, **kwargs: fake_response(payload),
+    )
+
+    goal_lookup = Mock(return_value=None)
+
+    monkeypatch.setattr(
+        led_data,
+        "get_latest_nhl_goal",
+        goal_lookup,
+    )
+
+    games, success = led_data.get_nhl_games_with_status()
+
+    assert success is False
+    assert games == []
+
+    # No API goal request should occur for a rejected batch.
+    goal_lookup.assert_not_called()
+
+    assert led_data._score_cache == {}
+    assert led_data._goal_cache == {}

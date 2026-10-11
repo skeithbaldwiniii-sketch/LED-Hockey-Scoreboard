@@ -61,7 +61,17 @@ def test_nhl_status_fetch_uses_current_schedule_date_after_midnight_hour():
 
 def test_nhl_status_fetch_parses_games_array_from_date_endpoint_payload():
     FixedDateTime.current = RealDateTime(2026, 10, 10, 19, 0, tzinfo=EASTERN)
-    raw_game = {"id": 2026020001}
+    raw_game = {
+        "id": 2026020001,
+        "gameState": "FUT",
+        "awayTeam": {
+            "abbrev": "BOS",
+        },
+        "homeTeam": {
+            "abbrev": "NYR",
+        },
+        "startTimeUTC": "2026-10-10T23:00:00Z",
+    }
     response = _response({"games": [raw_game]})
 
     with (
