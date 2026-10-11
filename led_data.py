@@ -204,6 +204,10 @@ def get_nhl_games_with_status():
 
     games = []
 
+    # Snapshot caches before processing the league's games.
+    score_cache_before = _score_cache.copy()
+    goal_cache_before = _goal_cache.copy()
+
     try:
         for game in raw_games:
             game_data = build_nhl_game(game)
@@ -212,6 +216,14 @@ def get_nhl_games_with_status():
                 games.append(game_data)
 
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
+
+        # Roll back updates from games processed before the failure.
+        _score_cache.clear()
+        _score_cache.update(score_cache_before)
+
+        _goal_cache.clear()
+        _goal_cache.update(goal_cache_before)
+
         print(f"NHL game normalization error: {exc}")
         return [], False
 
@@ -830,6 +842,34 @@ def get_pwhl_games_with_status():
 
     today = datetime.now(EST).strftime("%Y-%m-%d")
     normalized_games = []
+
+    # Snapshot caches before processing the league's games.
+    score_cache_before = _score_cache.copy()
+    goal_cache_before = _goal_cache.copy()
+
+    try:
+        for game in games:
+            if game.get("date_played", "") != today:
+                continue
+
+            game_data = build_pwhl_game(game)
+
+            if game_data:
+                normalized_games.append(game_data)
+
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+
+        # Restore caches if any game fails normalization.
+        _score_cache.clear()
+        _score_cache.update(score_cache_before)
+
+        _goal_cache.clear()
+        _goal_cache.update(goal_cache_before)
+
+        print(f"PWHL game normalization error: {exc}")
+        return [], False
+
+    return normalized_games, True
 
     try:
         for game in games:

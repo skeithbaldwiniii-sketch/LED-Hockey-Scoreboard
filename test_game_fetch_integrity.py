@@ -200,3 +200,156 @@ def test_pwhl_invalid_live_score_fails_fetch(monkeypatch):
     assert success is False
     assert games == []
     assert 999102 not in led_data._score_cache
+
+
+def test_failed_nhl_batch_restores_internal_caches(monkeypatch):
+    """A malformed later game must not commit earlier cache updates."""
+
+    from copy import deepcopy
+
+    game_id = 999201
+
+    previous_goal = {
+        "goal_id": 100,
+        "scorer": "Previous Scorer",
+    }
+
+    incoming_goal = {
+        "goal_id": 200,
+        "scorer": "New Scorer",
+    }
+
+    original_scores = {game_id: (1, 1)}
+    original_goals = {game_id: previous_goal}
+
+    monkeypatch.setattr(
+        led_data,
+        "_score_cache",
+        deepcopy(original_scores),
+    )
+
+    monkeypatch.setattr(
+        led_data,
+        "_goal_cache",
+        deepcopy(original_goals),
+    )
+
+    payload = {
+        "games": [
+            {
+                "id": game_id,
+                "awayTeam": {"abbrev": "BOS", "score": 2},
+                "homeTeam": {"abbrev": "NYR", "score": 1},
+                "gameState": "LIVE",
+                "periodDescriptor": {"number": 2},
+                "clock": {"timeRemaining": "10:00"},
+            },
+            {
+                "id": 999202,
+                "awayTeam": {"score": 0},
+                "homeTeam": {"abbrev": "TBL", "score": 0},
+                "gameState": "FUT",
+            },
+        ]
+    }
+
+    monkeypatch.setattr(
+        led_data.session,
+        "get",
+        lambda *args, **kwargs: fake_response(payload),
+    )
+
+    monkeypatch.setattr(
+        led_data,
+        "get_latest_nhl_goal",
+        lambda *args, **kwargs: incoming_goal,
+    )
+
+    games, success = led_data.get_nhl_games_with_status()
+
+    assert success is False
+    assert games == []
+
+    # The failed refresh must not change either internal cache.
+    assert led_data._score_cache == original_scores
+    assert led_data._goal_cache == original_goals
+
+
+def test_failed_pwhl_batch_restores_internal_caches(monkeypatch):
+    """A malformed later PWHL game must not commit earlier cache updates."""
+
+    from copy import deepcopy
+
+    today = datetime.now(
+        led_data.EST
+    ).strftime("%Y-%m-%d")
+
+    game_id = 999301
+
+    previous_goal = {
+        "goal_id": 100,
+        "scorer": "Previous Scorer",
+    }
+
+    incoming_goal = {
+        "goal_id": 200,
+        "scorer": "New Scorer",
+    }
+
+    original_scores = {game_id: (1, 1)}
+    original_goals = {game_id: previous_goal}
+
+    monkeypatch.setattr(
+        led_data, "_score_cache", deepcopy(original_scores)
+    )
+
+    monkeypatch.setattr(
+        led_data, "_goal_cache", deepcopy(original_goals)
+    )
+
+    payload = {
+        "SiteKit": {
+            "Schedule": [
+                {
+                    "game_id": game_id,
+                    "date_played": today,
+                    "visiting_team_code": "BOS",
+                    "home_team_code": "NY",
+                    "visiting_goal_count": "2",
+                    "home_goal_count": "1",
+                    "game_status": "In Progress",
+                    "started": "1",
+                },
+                {
+                    "game_id": 999302,
+                    "date_played": today,
+                    "home_team_code": "MTL",
+                    "visiting_goal_count": "0",
+                    "home_goal_count": "0",
+                    "game_status": "Scheduled",
+                    "started": "0",
+                    # Missing visiting_team_code
+                },
+            ]
+        }
+    }
+
+    monkeypatch.setattr(
+        led_data.session,
+        "get",
+        lambda *args, **kwargs: fake_response(payload),
+    )
+
+    monkeypatch.setattr(
+        led_data,
+        "get_latest_pwhl_goal",
+        lambda *args, **kwargs: incoming_goal,
+    )
+
+    games, success = led_data.get_pwhl_games_with_status()
+
+    assert success is False
+    assert games == []
+
+    assert led_data._score_cache == original_scores
+    assert led_data._goal_cache == original_goals
