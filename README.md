@@ -216,7 +216,7 @@ The service is configured to start at boot and to be managed by systemd. Test co
 
 The production system has a functioning Raspberry Pi 4 and HUB75 display and supports NHL/PWHL game information, scheduled modes, morning results, goal alerts, and the shared renderer/simulator workflow. The codebase also contains NHL odds-provider functionality.
 
-Recent local development work adds explicit success/failure status for schedule fetches and cache-preserving merge logic, with 12 passing focused regression tests. The cache-preserving control flow currently lives in the untracked `led_hockey_pi.py` prototype, so it should be treated as development work rather than a confirmed production feature.
+The current Windows development branch integrates the dual-panel LED controller, NHL pregame odds, animated goal spotlights, morning scorer recaps, postgame Three Stars, and cache-preserving API error handling into the tracked production modules. The implementation has passed 81 offline regression tests, including controller lifecycle, scheduling, odds matching, goal animations, and simulated Raspberry Pi hardware-interface tests. Animated GIF demonstrations of the goal visualization and morning recap are included in this README. These updates have not yet been deployed to the running Raspberry Pi and require physical hardware verification before production release.
 
 Before publishing a commit, review `git status` and the complete diff. Add only intended source, test, and documentation files; do not accidentally include local backups, experimental prototypes, credentials, or `.env` files.
 
