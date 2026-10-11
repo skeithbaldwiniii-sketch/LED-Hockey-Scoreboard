@@ -203,10 +203,17 @@ def get_nhl_games_with_status():
         return [], False
 
     games = []
-    for game in raw_games:
-        game_data = build_nhl_game(game)
-        if game_data:
-            games.append(game_data)
+
+    try:
+        for game in raw_games:
+            game_data = build_nhl_game(game)
+
+            if game_data:
+                games.append(game_data)
+
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        print(f"NHL game normalization error: {exc}")
+        return [], False
 
     return games, True
 
@@ -796,13 +803,19 @@ def get_pwhl_games_with_status():
     today = datetime.now(EST).strftime("%Y-%m-%d")
     normalized_games = []
 
-    for game in games:
-        if game.get("date_played", "") != today:
-            continue
+    try:
+        for game in games:
+            if game.get("date_played", "") != today:
+                continue
 
-        game_data = build_pwhl_game(game)
-        if game_data:
-            normalized_games.append(game_data)
+            game_data = build_pwhl_game(game)
+
+            if game_data:
+                normalized_games.append(game_data)
+
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        print(f"PWHL game normalization error: {exc}")
+        return [], False
 
     return normalized_games, True
 
