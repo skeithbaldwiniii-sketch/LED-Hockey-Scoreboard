@@ -390,7 +390,7 @@ def build_nhl_game(game):
     # FINAL
     # ========================================================
 
-    if game_state == "OFF":
+    if game_state in ("OFF", "FINAL"):
 
         game_data[
             "status"
@@ -935,26 +935,6 @@ def build_pwhl_game(game):
         game.get("home_goal_count"),
         allow_missing=allow_missing_scores,
     )
-
-
-    # ========================================================
-    # STATUS
-    # ========================================================
-
-    if "Final" in game_status:
-
-        status = "FINAL"
-
-    elif game.get(
-        "started"
-    ) == "1":
-
-        status = "LIVE"
-
-    else:
-
-        status = "PREGAME"
-
 
     game_data = {
 

@@ -529,3 +529,62 @@ def test_failed_morning_pwhl_batch_preserves_caches(monkeypatch):
     # Internal caches must remain at their pre-fetch values.
     assert led_data._score_cache == original_scores
     assert led_data._goal_cache == original_goals
+
+
+def test_nhl_final_state_skips_live_goal_processing(monkeypatch):
+    """FINAL games must not be processed as active live games."""
+
+    from unittest.mock import Mock
+
+    game_id = 999601
+
+    existing_goal = {
+        "goal_id": 100,
+        "scorer": "Previous Scorer",
+    }
+
+    original_scores = {game_id: (1, 1)}
+    original_goals = {game_id: existing_goal}
+
+    monkeypatch.setattr(
+        led_data, "_score_cache", original_scores.copy()
+    )
+
+    monkeypatch.setattr(
+        led_data, "_goal_cache", original_goals.copy()
+    )
+
+    goal_lookup = Mock(return_value=None)
+
+    monkeypatch.setattr(
+        led_data, "get_latest_nhl_goal", goal_lookup
+    )
+
+    game = {
+        "id": game_id,
+        "awayTeam": {
+            "abbrev": "BOS",
+            "score": 2,
+        },
+        "homeTeam": {
+            "abbrev": "NYR",
+            "score": 1,
+        },
+        "gameState": "FINAL",
+    }
+
+    result = led_data.build_nhl_game(game)
+
+    # FINAL is a completed game, not LIVE.
+    assert result["status"] == "FINAL"
+
+    # Preserve the actual final score.
+    assert result["away_score"] == 2
+    assert result["home_score"] == 1
+
+    # Completed games must not trigger live goal lookups.
+    goal_lookup.assert_not_called()
+
+    # Completed games must not modify live score/goal caches.
+    assert led_data._score_cache == original_scores
+    assert led_data._goal_cache == original_goals
