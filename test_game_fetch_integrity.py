@@ -675,3 +675,48 @@ def test_pwhl_numeric_started_one_is_live(monkeypatch):
     assert result["home_score"] == 0
     assert led_data._score_cache[999703] == (1, 0)
     goal_lookup.assert_called_once()
+
+
+import pytest
+
+
+@pytest.mark.parametrize(
+    "game_status, started",
+    [
+        (None, "0"),
+        ("UNKNOWN", "1"),
+        ("Postponed", "1"),
+        ("Delayed", "1"),
+    ],
+)
+def test_pwhl_unsupported_status_is_rejected(
+    monkeypatch, game_status, started
+):
+    """Unsupported PWHL statuses must not trigger live processing."""
+
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(led_data, "_score_cache", {})
+    monkeypatch.setattr(led_data, "_goal_cache", {})
+
+    goal_lookup = Mock()
+    monkeypatch.setattr(
+        led_data, "get_latest_pwhl_goal", goal_lookup
+    )
+
+    game = {
+        "game_id": 999901,
+        "visiting_team_code": "BOS",
+        "home_team_code": "NY",
+        "visiting_goal_count": "1",
+        "home_goal_count": "0",
+        "game_status": game_status,
+        "started": started,
+    }
+
+    with pytest.raises(ValueError):
+        led_data.build_pwhl_game(game)
+
+    assert led_data._score_cache == {}
+    assert led_data._goal_cache == {}
+    goal_lookup.assert_not_called()

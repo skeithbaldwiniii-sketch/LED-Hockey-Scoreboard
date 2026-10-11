@@ -926,7 +926,34 @@ def build_pwhl_game(game):
     ]
 
 
-    game_status = game.get("game_status", "")
+    game_status = game.get("game_status")
+
+    # Reject missing or incorrectly typed status values.
+    if not isinstance(game_status, str) or not game_status.strip():
+        raise ValueError(
+            f"Invalid PWHL game status: {game_status!r}"
+        )
+
+    normalized_status = game_status.strip().casefold()
+
+    # These statuses must not enter the live-goal pipeline.
+    unsupported_markers = (
+        "postpon",
+        "delay",
+        "cancel",
+        "suspend",
+    )
+
+    if (
+        normalized_status in {"unknown", "undefined"}
+        or any(
+            marker in normalized_status
+            for marker in unsupported_markers
+        )
+    ):
+        raise ValueError(
+            f"Unsupported PWHL game status: {game_status!r}"
+        )
 
     started = game.get("started")
 
