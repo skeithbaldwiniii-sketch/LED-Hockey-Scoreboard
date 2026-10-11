@@ -256,6 +256,18 @@ The left panel continues displaying game information throughout the animation.
 
 *Simulation generated using the production Python rendering modules with synthetic game data. The animation illustrates a shot-to-net trajectory rather than reconstructing every pass in the scoring play.*
 
+### Morning Recap Demonstration
+
+The scoreboard includes a morning results mode that rotates through completed games and their goal scorers.
+
+Each scorer is displayed for approximately three seconds, while the second LED panel animates the corresponding shot-to-net trajectory when valid NHL event coordinates are available.
+
+After the final scorer is displayed, the scoreboard advances to the next completed game.
+
+![Hockey LED Scoreboard Morning Recap](docs/media/morning_recap.gif)
+
+*Simulated 128x32 LED output using production rendering modules and synthetic game data. This demonstration includes two games, five goals, and a missing-coordinate fallback.*
+
 ### Additional Display Demonstrations
 
 Additional demonstrations are planned for:
