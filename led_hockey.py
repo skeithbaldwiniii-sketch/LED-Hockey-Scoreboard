@@ -274,6 +274,12 @@ def main():
 
                         for game in fresh_games:
 
+                            # Goal alerts apply only to actively playing games.
+                            # The scoreboard can be in LIVE mode while individual
+                            # games are PREGAME or FINAL.
+                            if game.get("status") != "LIVE":
+                                continue
+
                             game_id = game.get(
                                 "game_id"
                             )
