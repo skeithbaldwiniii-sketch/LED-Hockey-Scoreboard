@@ -425,27 +425,22 @@ def build_nhl_game(game):
     ] = "LIVE"
 
 
-    period_descriptor = game.get(
-        "periodDescriptor",
-        {}
-    )
+    # Missing clock or period information is allowed.
+    # Do not invent values when the API returns null.
 
+    period_descriptor = game.get("periodDescriptor")
 
-    game_data[
-        "period"
-    ] = period_descriptor.get(
-        "number"
-    )
+    if period_descriptor is None:
+        period_descriptor = {}
 
+    game_data["period"] = period_descriptor.get("number")
 
-    game_data[
-        "clock"
-    ] = game.get(
-        "clock",
-        {}
-    ).get(
-        "timeRemaining"
-    )
+    clock_data = game.get("clock")
+
+    if clock_data is None:
+        clock_data = {}
+
+    game_data["clock"] = clock_data.get("timeRemaining")
 
 
     # ========================================================

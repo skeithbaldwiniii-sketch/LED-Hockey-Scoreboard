@@ -720,3 +720,55 @@ def test_pwhl_unsupported_status_is_rejected(
     assert led_data._score_cache == {}
     assert led_data._goal_cache == {}
     goal_lookup.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "period_descriptor, clock_payload, expected_period, expected_clock",
+    [
+        ({"number": 2}, None, 2, None),
+        (None, {"timeRemaining": "08:35"}, None, "08:35"),
+        (None, None, None, None),
+    ],
+)
+def test_nhl_live_nullable_clock_and_period(
+    monkeypatch,
+    period_descriptor,
+    clock_payload,
+    expected_period,
+    expected_clock,
+):
+    """Missing clock/period data must not invalidate a live score."""
+
+    from unittest.mock import Mock
+
+    game_id = 999910
+
+    monkeypatch.setattr(led_data, "_score_cache", {})
+    monkeypatch.setattr(led_data, "_goal_cache", {})
+
+    goal_lookup = Mock(return_value=None)
+
+    monkeypatch.setattr(
+        led_data, "get_latest_nhl_goal", goal_lookup
+    )
+
+    game = {
+        "id": game_id,
+        "awayTeam": {"abbrev": "BOS", "score": 2},
+        "homeTeam": {"abbrev": "NYR", "score": 1},
+        "gameState": "LIVE",
+        "periodDescriptor": period_descriptor,
+        "clock": clock_payload,
+    }
+
+    result = led_data.build_nhl_game(game)
+
+    assert result["status"] == "LIVE"
+    assert result["away_score"] == 2
+    assert result["home_score"] == 1
+
+    assert result["period"] == expected_period
+    assert result["clock"] == expected_clock
+
+    assert led_data._score_cache[game_id] == (2, 1)
+    goal_lookup.assert_called_once()
