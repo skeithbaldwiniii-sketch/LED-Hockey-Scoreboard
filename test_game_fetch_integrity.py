@@ -353,3 +353,179 @@ def test_failed_pwhl_batch_restores_internal_caches(monkeypatch):
 
     assert led_data._score_cache == original_scores
     assert led_data._goal_cache == original_goals
+
+
+def test_failed_morning_nhl_batch_preserves_caches(monkeypatch):
+    """A failed morning NHL batch must not retain partial results or cache changes."""
+
+    from copy import deepcopy
+
+    game_id = 999401
+
+    previous_goal = {"goal_id": 100}
+    incoming_goal = {"goal_id": 200}
+
+    original_scores = {game_id: (1, 1)}
+    original_goals = {game_id: previous_goal}
+
+    monkeypatch.setattr(
+        led_data, "_score_cache", deepcopy(original_scores)
+    )
+    monkeypatch.setattr(
+        led_data, "_goal_cache", deepcopy(original_goals)
+    )
+
+    nhl_payload = {
+        "games": [
+            {
+                "id": game_id,
+                "awayTeam": {"abbrev": "BOS", "score": 2},
+                "homeTeam": {"abbrev": "NYR", "score": 1},
+                "gameState": "FINAL",
+                "periodDescriptor": {"number": 3},
+                "clock": {"timeRemaining": "00:00"},
+            },
+            {
+                "id": 999402,
+                "awayTeam": {"score": 0},
+                "homeTeam": {"abbrev": "TBL", "score": 0},
+                "gameState": "OFF",
+            },
+        ]
+    }
+
+    pwhl_payload = {
+        "SiteKit": {
+            "Schedule": []
+        }
+    }
+
+    def fake_get(url, **kwargs):
+        if "api-web.nhle.com" in url:
+            return fake_response(nhl_payload)
+
+        return fake_response(pwhl_payload)
+
+    monkeypatch.setattr(
+        led_data.session, "get", fake_get
+    )
+
+    def fake_goal_lookup(*args, **kwargs):
+        if kwargs.get("return_all"):
+            return [incoming_goal]
+        return incoming_goal
+
+    monkeypatch.setattr(
+        led_data, "get_latest_nhl_goal", fake_goal_lookup
+    )
+
+    results, nhl_ok, pwhl_ok = (
+        led_data.get_previous_day_final_games(
+            return_status=True
+        )
+    )
+
+    assert nhl_ok is False
+    assert pwhl_ok is True
+
+    # A rejected league batch must not return partial results.
+    assert results == []
+
+    # Neither internal cache may retain failed-batch changes.
+    assert led_data._score_cache == original_scores
+    assert led_data._goal_cache == original_goals
+
+
+def test_failed_morning_pwhl_batch_preserves_caches(monkeypatch):
+    """Failed morning PWHL batch must discard partial results and changes."""
+
+    from copy import deepcopy
+    from datetime import timedelta
+
+    yesterday = (
+        datetime.now(led_data.EST).date() - timedelta(days=1)
+    ).strftime("%Y-%m-%d")
+
+    live_game_id = 999502
+
+    previous_goal = {"goal_id": 100}
+    incoming_goal = {"goal_id": 200}
+
+    original_scores = {live_game_id: (1, 1)}
+    original_goals = {live_game_id: previous_goal}
+
+    monkeypatch.setattr(
+        led_data, "_score_cache", deepcopy(original_scores)
+    )
+    monkeypatch.setattr(
+        led_data, "_goal_cache", deepcopy(original_goals)
+    )
+
+    nhl_payload = {"games": []}
+
+    pwhl_payload = {
+        "SiteKit": {
+            "Schedule": [
+                {
+                    "game_id": 999501,
+                    "date_played": yesterday,
+                    "visiting_team_code": "BOS",
+                    "home_team_code": "NY",
+                    "visiting_goal_count": "3",
+                    "home_goal_count": "2",
+                    "game_status": "Final",
+                    "started": "1",
+                },
+                {
+                    "game_id": live_game_id,
+                    "date_played": yesterday,
+                    "visiting_team_code": "MTL",
+                    "home_team_code": "TOR",
+                    "visiting_goal_count": "2",
+                    "home_goal_count": "1",
+                    "game_status": "In Progress",
+                    "started": "1",
+                },
+                {
+                    "game_id": 999503,
+                    "date_played": yesterday,
+                    "home_team_code": "OTT",
+                    "visiting_goal_count": "0",
+                    "home_goal_count": "0",
+                    "game_status": "Final",
+                    "started": "1",
+                    # Missing visiting_team_code
+                },
+            ]
+        }
+    }
+
+    def fake_get(url, **kwargs):
+        if "api-web.nhle.com" in url:
+            return fake_response(nhl_payload)
+        return fake_response(pwhl_payload)
+
+    monkeypatch.setattr(led_data.session, "get", fake_get)
+
+    def fake_goal_lookup(*args, **kwargs):
+        if kwargs.get("return_all"):
+            return [incoming_goal]
+        return incoming_goal
+
+    monkeypatch.setattr(
+        led_data, "get_latest_pwhl_goal", fake_goal_lookup
+    )
+
+    results, nhl_ok, pwhl_ok = (
+        led_data.get_previous_day_final_games(return_status=True)
+    )
+
+    assert nhl_ok is True
+    assert pwhl_ok is False
+
+    # No results from the failed PWHL batch should be returned.
+    assert results == []
+
+    # Internal caches must remain at their pre-fetch values.
+    assert led_data._score_cache == original_scores
+    assert led_data._goal_cache == original_goals

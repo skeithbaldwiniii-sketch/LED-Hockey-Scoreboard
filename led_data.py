@@ -1340,8 +1340,14 @@ def get_previous_day_final_games(return_status=False):
     # NHL
     # ========================================================
 
-    try:
+    # Preserve the last verified internal cache state.
+    nhl_score_cache_before = _score_cache.copy()
+    nhl_goal_cache_before = _goal_cache.copy()
 
+    # Keep NHL results separate until the entire batch succeeds.
+    nhl_final_games = []
+
+    try:
         nhl_date_url = (
             f"https://api-web.nhle.com/v1/score/{previous_day}"
         )
@@ -1355,10 +1361,7 @@ def get_previous_day_final_games(return_status=False):
         data = response.json()
         raw_games = _extract_nhl_games(data)
 
-        nhl_ok = True
-
         for game in raw_games:
-
             game_data = build_nhl_game(game)
 
             if not game_data:
@@ -1366,28 +1369,49 @@ def get_previous_day_final_games(return_status=False):
 
             if game.get("gameState") in ("FINAL", "OFF"):
                 game_data["status"] = "FINAL"
+
                 try:
                     game_data["goals"] = (
-                        get_latest_nhl_goal(game, return_all=True) or []
+                        get_latest_nhl_goal(
+                            game,
+                            return_all=True
+                        ) or []
                     )
+
                 except Exception as e:
                     print(f"NHL goal lookup error: {e}")
                     game_data["goals"] = []
-                final_games.append(game_data)
+
+                nhl_final_games.append(game_data)
+
+        # Commit the results only after all games are processed.
+        final_games.extend(nhl_final_games)
+        nhl_ok = True
 
     except Exception as e:
         nhl_ok = False
 
-        print(
-            f"NHL previous-day API error: {e}"
-        )
+        # Restore both caches after a failed batch.
+        _score_cache.clear()
+        _score_cache.update(nhl_score_cache_before)
+
+        _goal_cache.clear()
+        _goal_cache.update(nhl_goal_cache_before)
+
+        print(f"NHL previous-day API error: {e}")
 
     # ========================================================
     # PWHL
     # ========================================================
 
-    try:
+    # Snapshot caches before processing PWHL games.
+    pwhl_score_cache_before = _score_cache.copy()
+    pwhl_goal_cache_before = _goal_cache.copy()
 
+    # Stage PWHL results until the entire batch succeeds.
+    pwhl_final_games = []
+
+    try:
         response = session.get(
             PWHL_SCHEDULE_URL,
             timeout=10
@@ -1396,8 +1420,6 @@ def get_previous_day_final_games(return_status=False):
         response.raise_for_status()
         schedule_data = response.json()
         games = _extract_pwhl_games(schedule_data)
-
-        pwhl_ok = True
 
         previous_day_string = previous_day.strftime(
             "%Y-%m-%d"
@@ -1417,6 +1439,7 @@ def get_previous_day_final_games(return_status=False):
                 continue
 
             if game_data.get("status") == "FINAL":
+
                 try:
                     game_data["goals"] = (
                         get_latest_pwhl_goal(
@@ -1424,23 +1447,33 @@ def get_previous_day_final_games(return_status=False):
                             return_all=True
                         ) or []
                     )
+
                 except Exception as e:
                     print(f"PWHL goal lookup error: {e}")
                     game_data["goals"] = []
-                final_games.append(game_data)
+
+                pwhl_final_games.append(game_data)
+
+        # Commit results only after the full batch succeeds.
+        final_games.extend(pwhl_final_games)
+        pwhl_ok = True
 
     except Exception as e:
         pwhl_ok = False
 
-        print(
-            f"PWHL previous-day API error: {e}"
-        )
+        # Restore caches after a failed PWHL batch.
+        _score_cache.clear()
+        _score_cache.update(pwhl_score_cache_before)
+
+        _goal_cache.clear()
+        _goal_cache.update(pwhl_goal_cache_before)
+
+        print(f"PWHL previous-day API error: {e}")
 
     if return_status:
         return final_games, nhl_ok, pwhl_ok
 
     return final_games
-
 
 def get_games_with_fetch_status(cached_games, mode):
     """
