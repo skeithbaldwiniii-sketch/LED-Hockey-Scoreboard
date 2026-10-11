@@ -278,4 +278,3 @@ Additional demonstrations are planned for:
 - Three Stars of the Game presentations
 
 These visualizations will be documented as their display behavior is validated.
-
