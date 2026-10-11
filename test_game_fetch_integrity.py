@@ -128,3 +128,75 @@ def test_malformed_nhl_fetch_preserves_cached_game(monkeypatch):
 
     assert merged_games[0]["away_score"] == 2
     assert merged_games[0]["home_score"] == 1
+
+
+def test_nhl_null_live_score_fails_fetch(monkeypatch):
+    """A null live score must not enter the display or score cache."""
+
+    payload = {
+        "games": [{
+            "id": 999101,
+            "awayTeam": {"abbrev": "BOS", "score": None},
+            "homeTeam": {"abbrev": "NYR", "score": 1},
+            "gameState": "LIVE",
+            "periodDescriptor": {"number": 2},
+            "clock": {"timeRemaining": "10:00"},
+        }]
+    }
+
+    monkeypatch.setattr(
+        led_data.session,
+        "get",
+        lambda *args, **kwargs: fake_response(payload),
+    )
+
+    monkeypatch.setattr(led_data, "_score_cache", {})
+    monkeypatch.setattr(
+        led_data, "get_latest_nhl_goal", lambda *args, **kwargs: None
+    )
+
+    games, success = led_data.get_nhl_games_with_status()
+
+    assert success is False
+    assert games == []
+    assert 999101 not in led_data._score_cache
+
+
+def test_pwhl_invalid_live_score_fails_fetch(monkeypatch):
+    """Invalid live score text must not become a fabricated zero."""
+
+    today = datetime.now(
+        led_data.EST
+    ).strftime("%Y-%m-%d")
+
+    payload = {
+        "SiteKit": {
+            "Schedule": [{
+                "game_id": 999102,
+                "date_played": today,
+                "visiting_team_code": "BOS",
+                "home_team_code": "NY",
+                "visiting_goal_count": "invalid",
+                "home_goal_count": "1",
+                "game_status": "In Progress",
+                "started": "1",
+            }]
+        }
+    }
+
+    monkeypatch.setattr(
+        led_data.session,
+        "get",
+        lambda *args, **kwargs: fake_response(payload),
+    )
+
+    monkeypatch.setattr(led_data, "_score_cache", {})
+    monkeypatch.setattr(
+        led_data, "get_latest_pwhl_goal", lambda *args, **kwargs: None
+    )
+
+    games, success = led_data.get_pwhl_games_with_status()
+
+    assert success is False
+    assert games == []
+    assert 999102 not in led_data._score_cache

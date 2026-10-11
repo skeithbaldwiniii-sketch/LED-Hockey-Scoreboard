@@ -217,7 +217,40 @@ def get_nhl_games_with_status():
 
     return games, True
 
+def _parse_game_score(value, allow_missing=False):
+    """
+    Normalize nonnegative hockey scores.
 
+    Pregame records may omit scores.
+    Live and final records must provide valid scores.
+    """
+
+    if value is None or value == "":
+        if allow_missing:
+            return 0
+
+        raise ValueError("Missing score for active/completed game")
+
+    if isinstance(value, bool):
+        raise ValueError("Boolean is not a valid score")
+
+    if isinstance(value, int):
+        score = value
+
+    elif (
+        isinstance(value, str)
+        and value.isascii()
+        and value.isdecimal()
+    ):
+        score = int(value)
+
+    else:
+        raise ValueError(f"Invalid game score: {value!r}")
+
+    if score < 0:
+        raise ValueError("Game score cannot be negative")
+
+    return score
 
 # ============================================================
 # BUILD NHL GAME
@@ -237,24 +270,19 @@ def build_nhl_game(game):
     ]["abbrev"]
 
 
-    away_score = game[
-        "awayTeam"
-    ].get(
-        "score",
-        0
+    game_state = game.get("gameState", "")
+
+    # Pregame games may not have recorded scores.
+    allow_missing_scores = game_state == "FUT"
+
+    away_score = _parse_game_score(
+        game["awayTeam"].get("score"),
+        allow_missing=allow_missing_scores,
     )
 
-    home_score = game[
-        "homeTeam"
-    ].get(
-        "score",
-        0
-    )
-
-
-    game_state = game.get(
-        "gameState",
-        ""
+    home_score = _parse_game_score(
+        game["homeTeam"].get("score"),
+        allow_missing=allow_missing_scores,
     )
 
 
@@ -844,43 +872,28 @@ def build_pwhl_game(game):
     ]
 
 
-    try:
+    game_status = game.get("game_status", "")
 
-        away_score = int(
-            game.get(
-                "visiting_goal_count",
-                0
-            )
-        )
+    # Determine game state before validating scores.
+    if "Final" in game_status:
+        status = "FINAL"
 
-    except (
-        ValueError,
-        TypeError
-    ):
+    elif game.get("started") == "1":
+        status = "LIVE"
 
-        away_score = 0
+    else:
+        status = "PREGAME"
 
+    allow_missing_scores = status == "PREGAME"
 
-    try:
+    away_score = _parse_game_score(
+        game.get("visiting_goal_count"),
+        allow_missing=allow_missing_scores,
+    )
 
-        home_score = int(
-            game.get(
-                "home_goal_count",
-                0
-            )
-        )
-
-    except (
-        ValueError,
-        TypeError
-    ):
-
-        home_score = 0
-
-
-    game_status = game.get(
-        "game_status",
-        ""
+    home_score = _parse_game_score(
+        game.get("home_goal_count"),
+        allow_missing=allow_missing_scores,
     )
 
 
