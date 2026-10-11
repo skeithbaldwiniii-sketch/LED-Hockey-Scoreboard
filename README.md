@@ -232,3 +232,38 @@ Potential future improvements include:
 - Shot heatmaps
 - Puck-path visualization
 - Broadcast-oriented display modes
+
+---
+
+## LED Display Demonstrations
+
+The Hockey LED Scoreboard uses a Raspberry Pi to drive two chained 64x32 RGB LED matrix panels, creating a **128x32 pixel display**.
+
+The dual-panel architecture separates game information from contextual visualizations.
+
+- **Left Panel:** NHL/PWHL matchups, live scores, game clocks, goal notifications, and final results.
+- **Right Panel:** Pregame NHL betting odds, rink visualizations, animated goal trajectories, and postgame information.
+
+### Animated Goal Visualization
+
+The scoreboard uses NHL play-by-play event coordinates to generate a simplified visual representation of a scoring play.
+
+When a goal occurs, the right LED panel can display an animated puck trajectory from the recorded goal-event location toward the appropriate net, followed by a goal-location flash.
+
+The left panel continues displaying game information throughout the animation.
+
+![Hockey LED Scoreboard Goal Animation](docs/media/goal_animation.gif)
+
+*Simulation generated using the production Python rendering modules with synthetic game data. The animation illustrates a shot-to-net trajectory rather than reconstructing every pass in the scoring play.*
+
+### Additional Display Demonstrations
+
+Additional demonstrations are planned for:
+
+- Pregame matchups and live betting odds
+- Live game transitions and score updates
+- Morning recaps featuring completed games and goal scorers
+- Three Stars of the Game presentations
+
+These visualizations will be documented as their display behavior is validated.
+
