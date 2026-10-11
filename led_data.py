@@ -930,6 +930,14 @@ def get_pwhl_games_with_status():
     goal_cache_before = _goal_cache.copy()
 
     try:
+        # Validate today's complete PWHL batch first.
+        for game in games:
+            if game.get("date_played", "") != today:
+                continue
+
+            _validate_pwhl_game_record(game)
+
+        # Only process games after the batch passes validation.
         for game in games:
             if game.get("date_played", "") != today:
                 continue
@@ -940,7 +948,7 @@ def get_pwhl_games_with_status():
                 normalized_games.append(game_data)
 
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
-
+        # KEEP YOUR EXISTING CACHE ROLLBACK CODE HERE.
         # Restore caches if any game fails normalization.
         _score_cache.clear()
         _score_cache.update(score_cache_before)
@@ -969,7 +977,79 @@ def get_pwhl_games_with_status():
 
     return normalized_games, True
 
+def _validate_pwhl_game_record(game):
+    """
+    Validate and normalize essential PWHL fields.
 
+    No API requests or cache modifications occur here.
+    Returns the fields needed by build_pwhl_game().
+    """
+
+    game_id = game["game_id"]
+    away_team = game["visiting_team_code"]
+    home_team = game["home_team_code"]
+
+    game_status = game.get("game_status")
+
+    if not isinstance(game_status, str) or not game_status.strip():
+        raise ValueError(
+            f"Invalid PWHL game status: {game_status!r}"
+        )
+
+    normalized_status = game_status.strip().casefold()
+
+    unsupported_markers = (
+        "postpon",
+        "delay",
+        "cancel",
+        "suspend",
+    )
+
+    if (
+        normalized_status in {"unknown", "undefined"}
+        or any(
+            marker in normalized_status
+            for marker in unsupported_markers
+        )
+    ):
+        raise ValueError(
+            f"Unsupported PWHL game status: {game_status!r}"
+        )
+
+    started = game.get("started")
+
+    is_started = (
+        started == "1"
+        or (type(started) is int and started == 1)
+    )
+
+    if "Final" in game_status:
+        status = "FINAL"
+    elif is_started:
+        status = "LIVE"
+    else:
+        status = "PREGAME"
+
+    allow_missing_scores = status == "PREGAME"
+
+    away_score = _parse_game_score(
+        game.get("visiting_goal_count"),
+        allow_missing=allow_missing_scores,
+    )
+
+    home_score = _parse_game_score(
+        game.get("home_goal_count"),
+        allow_missing=allow_missing_scores,
+    )
+
+    return (
+        game_id,
+        away_team,
+        home_team,
+        away_score,
+        home_score,
+        status,
+    )
 
 # ============================================================
 # BUILD PWHL GAME
@@ -979,6 +1059,15 @@ def build_pwhl_game(game):
     """
     Convert a PWHL API game into our normalized format.
     """
+
+    (
+        game_id,
+        away_team,
+        home_team,
+        away_score,
+        home_score,
+        status,
+    ) = _validate_pwhl_game_record(game)
 
     game_id = game[
         "game_id"

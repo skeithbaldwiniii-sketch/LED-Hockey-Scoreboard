@@ -825,3 +825,69 @@ def test_invalid_nhl_batch_skips_goal_lookup(monkeypatch):
 
     assert led_data._score_cache == {}
     assert led_data._goal_cache == {}
+
+
+def test_invalid_pwhl_batch_skips_goal_lookup(monkeypatch):
+    """Reject malformed PWHL batches before retrieving goal details."""
+
+    from unittest.mock import Mock
+
+    today = datetime.now(
+        led_data.EST
+    ).strftime("%Y-%m-%d")
+
+    monkeypatch.setattr(led_data, "_score_cache", {})
+    monkeypatch.setattr(led_data, "_goal_cache", {})
+
+    payload = {
+        "SiteKit": {
+            "Schedule": [
+                {
+                    "game_id": 999961,
+                    "date_played": today,
+                    "visiting_team_code": "BOS",
+                    "home_team_code": "NY",
+                    "visiting_goal_count": "2",
+                    "home_goal_count": "1",
+                    "game_status": "In Progress",
+                    "started": "1",
+                },
+                {
+                    "game_id": 999962,
+                    "date_played": today,
+                    "home_team_code": "MTL",
+                    "visiting_goal_count": "0",
+                    "home_goal_count": "0",
+                    "game_status": "Scheduled",
+                    "started": "0",
+                    # Missing visiting_team_code.
+                },
+            ]
+        }
+    }
+
+    monkeypatch.setattr(
+        led_data.session,
+        "get",
+        lambda *args, **kwargs: fake_response(payload),
+    )
+
+    goal_lookup = Mock(return_value=None)
+
+    monkeypatch.setattr(
+        led_data,
+        "get_latest_pwhl_goal",
+        goal_lookup,
+    )
+
+    games, success = led_data.get_pwhl_games_with_status()
+
+    assert success is False
+    assert games == []
+
+    # Failed batches should make no goal-detail requests.
+    goal_lookup.assert_not_called()
+
+    # Previous cache state must remain unchanged.
+    assert led_data._score_cache == {}
+    assert led_data._goal_cache == {}
