@@ -1546,6 +1546,12 @@ def get_previous_day_final_games(return_status=False):
         data = response.json()
         raw_games = _extract_nhl_games(data)
 
+        # Validate the complete NHL batch before processing.
+        # This prevents goal lookups for rejected batches.
+        for game in raw_games:
+            _validate_nhl_game_record(game)
+
+        # Process only after every record passes validation.
         for game in raw_games:
             game_data = build_nhl_game(game)
 
@@ -1610,6 +1616,19 @@ def get_previous_day_final_games(return_status=False):
             "%Y-%m-%d"
         )
 
+        # Validate all previous-day PWHL games before processing.
+        # Games from other dates must not invalidate this batch.
+        for game in games:
+
+            if game.get(
+                "date_played",
+                ""
+            ) != previous_day_string:
+                continue
+
+            _validate_pwhl_game_record(game)
+
+        # Process games only after the complete batch passes.
         for game in games:
 
             if game.get(

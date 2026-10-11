@@ -189,7 +189,26 @@ class TestFetchStatus(unittest.TestCase):
         nhl_response = Mock()
         nhl_response.raise_for_status.return_value = None
         nhl_response.json.return_value = {
-            "games": [{"gameState": "FINAL"}]
+            "games": [
+                {
+                    "id": 999981,
+                    "gameState": "FINAL",
+                    "awayTeam": {
+                        "abbrev": "BOS",
+                        "score": 3,
+                    },
+                    "homeTeam": {
+                        "abbrev": "NYR",
+                        "score": 2,
+                    },
+                    "periodDescriptor": {
+                        "number": 3,
+                    },
+                    "clock": {
+                        "timeRemaining": "00:00",
+                    },
+                }
+            ]
         }
 
         pwhl_response = Mock()

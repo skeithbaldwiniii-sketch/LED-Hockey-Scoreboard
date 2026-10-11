@@ -891,3 +891,143 @@ def test_invalid_pwhl_batch_skips_goal_lookup(monkeypatch):
     # Previous cache state must remain unchanged.
     assert led_data._score_cache == {}
     assert led_data._goal_cache == {}
+
+
+def test_invalid_morning_nhl_batch_skips_goal_lookup(monkeypatch):
+    """A malformed morning NHL batch must not request goal details."""
+
+    from unittest.mock import Mock
+
+    nhl_payload = {
+        "games": [
+            {
+                "id": 999971,
+                "awayTeam": {"abbrev": "BOS", "score": 3},
+                "homeTeam": {"abbrev": "NYR", "score": 2},
+                "gameState": "FINAL",
+                "periodDescriptor": {"number": 3},
+                "clock": {"timeRemaining": "00:00"},
+            },
+            {
+                "id": 999972,
+                "awayTeam": {"score": 1},
+                "homeTeam": {"abbrev": "TBL", "score": 2},
+                "gameState": "OFF",
+            },
+        ]
+    }
+
+    pwhl_payload = {
+        "SiteKit": {
+            "Schedule": []
+        }
+    }
+
+    def fake_get(url, **kwargs):
+        if "api-web.nhle.com" in url:
+            return fake_response(nhl_payload)
+
+        return fake_response(pwhl_payload)
+
+    monkeypatch.setattr(led_data.session, "get", fake_get)
+
+    monkeypatch.setattr(led_data, "_score_cache", {})
+    monkeypatch.setattr(led_data, "_goal_cache", {})
+
+    goal_lookup = Mock(return_value=[])
+
+    monkeypatch.setattr(
+        led_data,
+        "get_latest_nhl_goal",
+        goal_lookup,
+    )
+
+    results, nhl_ok, pwhl_ok = (
+        led_data.get_previous_day_final_games(
+            return_status=True
+        )
+    )
+
+    assert nhl_ok is False
+    assert pwhl_ok is True
+    assert results == []
+
+    goal_lookup.assert_not_called()
+
+    assert led_data._score_cache == {}
+    assert led_data._goal_cache == {}
+
+
+def test_invalid_morning_pwhl_batch_skips_goal_lookup(monkeypatch):
+    """Malformed morning PWHL batches must not request goal details."""
+
+    from datetime import timedelta
+    from unittest.mock import Mock
+
+    yesterday = (
+        datetime.now(led_data.EST).date()
+        - timedelta(days=1)
+    ).strftime("%Y-%m-%d")
+
+    nhl_payload = {"games": []}
+
+    pwhl_payload = {
+        "SiteKit": {
+            "Schedule": [
+                {
+                    "game_id": 999991,
+                    "date_played": yesterday,
+                    "visiting_team_code": "BOS",
+                    "home_team_code": "NY",
+                    "visiting_goal_count": "3",
+                    "home_goal_count": "2",
+                    "game_status": "Final",
+                    "started": "1",
+                },
+                {
+                    "game_id": 999992,
+                    "date_played": yesterday,
+                    "home_team_code": "MTL",
+                    "visiting_goal_count": "1",
+                    "home_goal_count": "2",
+                    "game_status": "Final",
+                    "started": "1",
+                    # Missing visiting_team_code.
+                },
+            ]
+        }
+    }
+
+    def fake_get(url, **kwargs):
+        if "api-web.nhle.com" in url:
+            return fake_response(nhl_payload)
+
+        return fake_response(pwhl_payload)
+
+    monkeypatch.setattr(led_data.session, "get", fake_get)
+
+    monkeypatch.setattr(led_data, "_score_cache", {})
+    monkeypatch.setattr(led_data, "_goal_cache", {})
+
+    goal_lookup = Mock(return_value=[])
+
+    monkeypatch.setattr(
+        led_data,
+        "get_latest_pwhl_goal",
+        goal_lookup,
+    )
+
+    results, nhl_ok, pwhl_ok = (
+        led_data.get_previous_day_final_games(
+            return_status=True
+        )
+    )
+
+    assert nhl_ok is True
+    assert pwhl_ok is False
+    assert results == []
+
+    goal_lookup.assert_not_called()
+
+    assert led_data._score_cache == {}
+    assert led_data._goal_cache == {}
