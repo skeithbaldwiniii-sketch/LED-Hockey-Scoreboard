@@ -103,7 +103,7 @@ def render_odds_unavailable():
 
 def render_odds(game, odds):
 
-    if not odds:
+    if not isinstance(odds, dict) or not odds:
         return render_odds_unavailable()
 
     frame = new_frame()
@@ -138,21 +138,23 @@ def render_odds(game, odds):
     # MONEYLINE
     # --------------------------------------------------------
 
-    ml = odds.get("ml") or {}
+    ml = odds.get("ml")
 
-    away_ml = ml.get(away, {})
-    home_ml = ml.get(home, {})
+    if not isinstance(ml, dict):
+        ml = {}
+
+    away_ml = ml.get(away)
+    home_ml = ml.get(home)
 
     away_price = format_price(
-        away_ml.get("price")
+        away_ml.get("price") if isinstance(away_ml, dict) else None
     )
 
     home_price = format_price(
-        home_ml.get("price")
+        home_ml.get("price") if isinstance(home_ml, dict) else None
     )
 
-    # Team identifiers are deliberately omitted from the
-    # right panel because the left panel already shows them.
+    # Draw away and home moneyline prices.
     draw_text(
         frame,
         17,
@@ -180,7 +182,7 @@ def render_odds(game, odds):
 
     pl = odds.get("pl")
 
-    if pl:
+    if isinstance(pl, dict) and pl:
         away_point = pl.get("away_point")
 
         away_pl = format_price(
@@ -260,7 +262,7 @@ def render_odds(game, odds):
 
     total = odds.get("total")
 
-    if total:
+    if isinstance(total, dict) and total:
 
         line = format_point(
             total.get("line")
