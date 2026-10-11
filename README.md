@@ -1,280 +1,248 @@
 # NHL & PWHL LED Hockey Scoreboard
 
-A Raspberry Pi-powered RGB LED hockey scoreboard that displays NHL and PWHL game information on a HUB75 RGB LED matrix.
+A Python-powered hockey scoreboard for **two chained 64×32 HUB75 RGB LED panels**, forming a **128×32 display** driven by a Raspberry Pi 4. The project combines NHL and PWHL game information with contextual visuals such as NHL pregame odds, goal-path animations, and postgame presentations.
 
-The project uses Windows as the primary development and simulation environment, with a Raspberry Pi 4 driving the physical display in production.
+Development, automated testing, and pixel-accurate previews are performed on Windows. The Raspberry Pi runs the physical display.
+
+> **Deployment status:** The integrated dual-panel implementation on GitHub has passed **81 offline regression tests** and produced the demonstrations below. The updated code has **not yet been verified on the physical Raspberry Pi**. Publishing to GitHub does not deploy or restart the Pi service.
+
+## LED Display Demonstrations
+
+Each LED panel has a distinct role:
+
+| Left panel (64×32) | Right panel (64×32) |
+| --- | --- |
+| Matchups, scores, game clock, final results, and scorer information | NHL pregame odds, rink visualization, goal animation, or postgame Three Stars |
+
+### Goal animation
+
+![Dual-panel LED goal animation](docs/media/goal_animation.gif)
+
+The right panel shows a simplified puck trajectory from the recorded NHL goal-event coordinates toward the appropriate net, followed by a goal flash. The left panel continues showing game information. The live controller includes an initial goal card, a **1.4-second** puck animation, and a final goal card.
+
+*Simulated output from the production Python rendering modules using synthetic game data. This represents a shot-to-net path, not a reconstruction of the full passing sequence.*
+
+### Morning recap
+
+![Dual-panel LED morning recap](docs/media/morning_recap.gif)
+
+Morning-results mode rotates through completed games and their scorers. Each scorer is displayed for approximately **three seconds**, with a corresponding shot-to-net animation when usable goal coordinates are available. If coordinates are unavailable, the right panel shows the rink without an invented puck path.
+
+*Simulated output from the production renderers using two fictional games, five scorer presentations, and a missing-coordinate example. The GIF's playback is illustrative rather than a capture of the Pi service.*
 
 ## Features
 
-- NHL and PWHL game schedules, scores, and game states
-- Pregame, live, and final game displays
-- Team-specific display colors and compact text for a 64×32 pixel panel
-- Period and game-clock information
-- NHL play-by-play goal detection and goal alerts
-- Previous-day final scores and a morning-results display
-- Scheduled display operation, including off/dark periods
-- Shared data and rendering modules for development and the physical display
-- Windows LED display simulator
-- Raspberry Pi HUB75 hardware output
-- Systemd service for automatic startup and application restart
-- NHL pregame odds provider and compact renderer in the codebase; production integration not yet verified
+- NHL and PWHL schedules, game states, scores, team colors, periods, and clocks
+- Pregame, live, final, and scheduled morning-results displays
+- **Two-panel 128×32 output**, with separate game-information and contextual-visual panels
+- NHL-only pregame moneyline, puck line, and totals, when valid matching odds are available
+- Strict odds matching by teams, scheduled start time, league, and pregame status; unavailable-odds fallback
+- NHL play-by-play goal detection, scorer spotlights, and animated shot-to-net paths
+- Morning scorer rotation and previous-day final results
+- NHL postgame Three Stars presentation
+- Independent NHL/PWHL fetch-status handling and cache preservation on API failures
+- Timezone-aware scheduling and planned OFF periods
+- Windows-based rendering previews, mocked hardware testing, and Raspberry Pi HUB75 output
+- `systemd` management for the Raspberry Pi service
 
-## Hardware
+## Hardware and Display Configuration
 
-Current production hardware:
+The intended dual-panel setup uses:
 
 - Raspberry Pi 4 Model B (4 GB)
-- Waveshare RGB-Matrix-P5-64x32 panel
-- 64×32 RGB pixels
-- HUB75 interface
-- 5V / 4A external power supply
+- Two 64×32 HUB75 RGB LED panels (Waveshare P5 panel family)
+- Appropriate HUB75 connection hardware and an adequately sized external 5 V power supply for the connected panels
+- [`rpi-rgb-led-matrix`](https://github.com/hzeller/rpi-rgb-led-matrix) for LED output
 
-The panel is driven from the Raspberry Pi GPIO using [`rpi-rgb-led-matrix`](https://github.com/hzeller/rpi-rgb-led-matrix). The current panel configuration uses the FM6127 driver.
+The tracked `led_pi.py` backend configures the following settings:
+
+| Parameter | Value |
+| --- | --- |
+| Rows / columns per panel | `32` / `64` |
+| Chain length used by `led_hockey.py` | `2` |
+| Total logical dimensions | `128×32` |
+| Parallel chains | `1` |
+| GPIO slowdown | `4` |
+| Hardware mapping | `regular` |
+| Panel type | `FM6127` |
+| Hardware pulsing | Disabled |
+
+`PiLEDDisplay.draw_dual_frame()` maps the left frame to **x=0–63** and the right frame to **x=64–127**. Mock-driver regression tests validate both panel boundaries, dimensions, clearing, and out-of-bounds pixel handling. Physical orientation, electrical behavior, and refresh quality still need on-device validation.
 
 ## Software Architecture
 
 ```text
-NHL API ──────┐
-              │
-PWHL API ─────┤
-              ▼
-          led_data.py
-              │
-              ▼
-     scoreboard_renderer.py
-              │
-        ┌─────┴─────┐
-        ▼           ▼
- led_simulator.py  led_hockey.py
-   (Windows)          (Pi)
-                       │
-                       ▼
-                    led_pi.py
-                       │
-                       ▼
-                  HUB75 Panel
+NHL API -----------+                  Odds provider / snapshot
+                   |                          |
+PWHL API ----------+                          |
+                   v                          v
+               led_data.py              odds_provider.py
+                   |                          |
+                   v                          v
+          scoreboard_renderer.py        odds_renderer.py
+                   |                          |
+                   +----------+---------------+
+                              |
+                    led_hockey.py
+                    (mode selection,
+                    game carousel,
+                    goal spotlight)
+                              |
+                 +------------+------------+
+                 |                         |
+         64x32 game frame          64x32 contextual frame
+                                (odds, rink, Three Stars)
+                 |                         |
+                 +------------+------------+
+                              |
+                        led_pi.py
+                   draw_dual_frame()
+                              |
+                     128x32 HUB75 chain
 ```
 
-The data layer and renderer are shared between development and production. Hardware-specific output is handled by the Raspberry Pi display backend.
+Key modules include `led_data.py` (API data and fetch status), `scheduler.py` (display modes), `scoreboard_renderer.py` (game and scorer frames), `led_rink_renderer.py` (rink and puck trajectory), `odds_provider.py` / `odds_renderer.py` (pregame odds), `led_hockey.py` (controller), and `led_pi.py` (physical display interface). The Windows simulator can be used for layout work without launching the Pi controller.
 
-## NHL Odds Integration
+## NHL Pregame Odds
 
-The codebase includes an NHL odds provider and a compact odds renderer designed for the 64×32 display.
+Pregame NHL odds appear on the **right-hand panel** when the odds snapshot matches the game. The integration:
 
-- Odds events are matched to NHL games using team identity and scheduled start time.
-- Odds are eligible only for matching NHL pregame games.
-- Other leagues and unmatched games are excluded.
-- The provider reads `ODDS_API_KEY` from the process environment first, then falls back to a local `.env` file.
-- Refresh checkpoints use the `America/New_York` timezone.
-- Refreshes are skipped when there are no eligible NHL pregame games.
-- If a refresh fails, existing odds records are preserved rather than replaced with an empty result.
+- Rejects non-NHL and non-pregame games.
+- Requires matching home/away identities and a closely matching scheduled start time.
+- Renders partial markets defensively rather than crashing on missing prices.
+- Shows an **ODDS UNAVAILABLE** frame when no valid match exists.
+- Preserves prior snapshot data when an API refresh fails.
+- Skips odds requests when there are no eligible NHL pregame games.
 
-### Odds configuration
+The provider reads `ODDS_API_KEY` from the process environment, with a local `.env` fallback. A local configuration file can contain:
 
-Create a local `.env` file:
-
-```text
+```dotenv
 ODDS_API_KEY=your_api_key_here
 ```
 
-Keep `.env` private. It should remain excluded by `.gitignore`. The `.env.example` file documents the required variable without containing a real key.
+**Do not commit real keys.** `.env` is ignored by Git; `.env.example` is the tracked template.
 
-### Odds refresh checkpoints
+The configured refresh checkpoints use `America/New_York` time:
 
-| Day | Refresh checkpoints |
-|---|---|
+| Days | Checkpoints |
+| --- | --- |
 | Monday–Friday | 4:00 PM and 6:00 PM |
 | Saturday–Sunday | 10:00 AM, 1:00 PM, 4:00 PM, and 6:00 PM |
 
-These are the checkpoints defined by the current provider code. Verify production deployment separately before assuming the physical Pi is running the latest odds changes.
+These settings describe the tracked code, not a verified deployment of those settings on the Pi.
 
-## Schedule Fetch Resilience
+## Fetch Resilience
 
-The data layer now includes status-returning schedule-fetch helpers:
+The data layer distinguishes a **successful empty schedule** from a **failed API request**. Relevant interfaces include:
 
-- `get_nhl_games_with_status()` returns NHL games together with a success flag.
-- `get_pwhl_games_with_status()` returns PWHL games together with a success flag.
-- `merge_games_with_fetch_status()` replaces data for a league whose fetch succeeded while preserving cached games for a league whose fetch failed.
-- `get_previous_day_final_games(return_status=True)` can report NHL and PWHL fetch status independently for morning-results data.
+- `get_nhl_games_with_status()`
+- `get_pwhl_games_with_status()`
+- `merge_games_with_fetch_status()`
+- `get_previous_day_final_games(return_status=True)`
 
-This distinction matters because a successful API response containing zero games is different from a failed request. A successful empty response can clear that league's cached schedule; a failed request should not be treated as an empty schedule.
+When a league's refresh fails, previously cached games for that league can remain on the display while successful updates from the other league are applied. A successful empty schedule can clear that league's stale games. Morning-results goal-detail lookup failures do not automatically invalidate an otherwise successful schedule request.
 
-In morning-results mode, an individual goal/play-by-play lookup failure is handled separately from the schedule request. A schedule can still be considered successfully fetched even if one game's goal details could not be retrieved.
+This cache-preserving flow has been integrated into the **tracked `led_hockey.py` controller** and covered by offline regression tests; it is no longer dependent on an older `led_hockey_pi.py` prototype.
 
-**Integration status:** These fetch-status helpers and their tests have been implemented locally. The cache-preserving refresh logic is present in the `led_hockey_pi.py` development prototype. The production entry point is `led_hockey.py`; do not assume the prototype's refresh behavior is active on the Raspberry Pi unless it is deliberately integrated and deployed.
+## Display Schedule
 
-## Display Scheduling
-
-The production Raspberry Pi scheduler selects the active display mode using the `America/New_York` timezone.
+Display modes are determined using `America/New_York`, including daylight saving time changes.
 
 ### Weekdays
 
-| Time | Mode |
-|---|---|
-| 12:00 AM–12:59 AM | Live |
-| 1:00 AM–5:59 AM | Off |
-| 6:00 AM–6:59 AM | Morning results |
-| 7:00 AM–3:59 PM | Off |
-| 4:00 PM–11:59 PM | Live |
+| Time (ET) | Mode |
+| --- | --- |
+| 12:00–12:59 AM | LIVE |
+| 1:00–5:59 AM | OFF |
+| 6:00–6:59 AM | MORNING_RESULTS |
+| 7:00 AM–3:59 PM | OFF |
+| 4:00–11:59 PM | LIVE |
 
 ### Weekends
 
-| Time | Mode |
-|---|---|
-| 12:00 AM–12:59 AM | Live |
-| 1:00 AM–7:59 AM | Off |
-| 8:00 AM–11:59 PM | Live |
+| Time (ET) | Mode |
+| --- | --- |
+| 12:00–12:59 AM | LIVE |
+| 1:00–7:59 AM | OFF |
+| 8:00 AM–11:59 PM | LIVE |
 
-## Development on Windows
+In LIVE mode, the normal game carousel uses an **eight-second** interval. In MORNING_RESULTS mode, scorer entries use a **three-second** interval; games without scorer entries use the normal carousel interval.
 
-Windows is the primary development and testing environment. The simulator allows layout and rendering changes to be checked without powering the physical LED panel.
+## Development and Testing on Windows
 
-Install project dependencies in your chosen Python environment:
+Install the shared runtime dependencies in an appropriate Python environment:
 
 ```powershell
 python -m pip install -r requirements.txt
 ```
 
-Run the simulator:
+The current `requirements.txt` lists `requests` and `certifi`. For the offline regression suite, install `pytest` separately if needed:
+
+```powershell
+python -m pip install pytest
+```
+
+The renderer and GIF validation workflows also use Pillow (`PIL`), which is a **development/preview dependency**, not part of the Pi runtime requirements:
+
+```powershell
+python -m pip install pillow
+```
+
+For a Windows display preview, the repository also contains `led_simulator.py`:
 
 ```powershell
 python .\led_simulator.py
 ```
 
-### Compile and test
-
-Compile the relevant Python modules:
+To run only the tracked regression test files from **PowerShell**:
 
 ```powershell
-python -m py_compile .\led_data.py .\led_hockey.py .\led_pi.py .\scoreboard_renderer.py .\test_fetch_status.py
+python -m pytest -q (git ls-files "test_*.py")
 ```
 
-Run the focused fetch-status tests:
+**Latest recorded result: 81 tests passed.** The suite covers schedule failures and cache preservation, mode transitions, NHL-only odds guards, odds refresh behavior, morning rotation, goal spotlight phases and interruptions, FINAL transitions, and a mocked `rgbmatrix` dual-panel backend.
 
-```powershell
-python -m unittest -v .\test_fetch_status.py
-```
+Avoid relying on Bash-style `test_*.py` expansion in PowerShell; pytest may receive the wildcard literally. Unrestricted pytest discovery can also find unrelated, untracked local prototypes.
 
-Run test discovery:
-
-```powershell
-python -m unittest discover -v
-```
-
-The fetch-status regression tests cover failed requests versus successful empty schedules, per-league cache merging, legacy list-returning helpers, independent morning-results fetch status, and the case where a goal-detail lookup fails after a successful schedule fetch.
-
-The focused fetch-status suite currently contains 12 tests. These tests have passed in the local development environment. They do not require the physical LED panel.
-
-Additional odds-focused regression scripts can be run from PowerShell:
-
-```powershell
-python .\odds_start_time_matching_test.py
-python .\odds_schedule_test.py
-python .\odds_refresh_carousel_test.py
-python .\odds_snapshot_refresh_test.py
-```
-
-The `real_windows_control_loop_test.py` integration script can make live NHL API requests. It is not a fully offline test.
-
-**Hardware caution:** `led_hockey.py` and hardware-oriented prototypes may initialize the physical LED matrix. Do not run them casually on a Windows development machine or during production operation. Use the simulator for ordinary layout checks.
+**Hardware caution:** Do **not** execute `led_hockey.py` on Windows to test a layout. Its `main()` initializes the real Raspberry Pi display driver. Use the simulator or hardware-free tests instead. Preview GIFs use synthetic data and do not contact NHL/odds APIs.
 
 ## Raspberry Pi Production Setup
 
-The physical scoreboard runs on Raspberry Pi OS and uses [`rpi-rgb-led-matrix`](https://github.com/hzeller/rpi-rgb-led-matrix) to drive the HUB75 display. Install and configure its required system dependencies according to the library's documentation.
+The Raspberry Pi requires the [`rpi-rgb-led-matrix`](https://github.com/hzeller/rpi-rgb-led-matrix) Python bindings and the appropriate hardware configuration in addition to the shared Python dependencies. `rgbmatrix` is a Pi-specific module; it is intentionally not included as an ordinary Windows-compatible dependency in `requirements.txt`.
 
-### Manual launch
-
-From the project directory on the Raspberry Pi:
+The installed application is managed by `hockey-scoreboard.service`. Read-only diagnostics on the Pi include:
 
 ```bash
-sudo .venv/bin/python led_hockey.py
+systemctl is-active hockey-scoreboard.service
+systemctl show hockey-scoreboard.service -p User -p ExecStart -p WorkingDirectory
+sudo systemctl status hockey-scoreboard.service
+sudo journalctl -u hockey-scoreboard.service -n 50 --no-pager
 ```
 
-### systemd service
+**Do not start a second controller instance while the service is active**, or restart the service as part of routine development. Before deploying the GitHub version, compare the installed Pi files with the repository, back up the known-working installation and service settings, preserve `.env`, confirm dependencies, and prepare a tested rollback procedure.
 
-Check the service:
+## Release Status
 
-```bash
-sudo systemctl status hockey-scoreboard
-```
+| Area | Status |
+| --- | --- |
+| Windows integration and rendering | Validated offline |
+| Automated regression suite | **81 passed** (latest recorded run) |
+| Mocked 128×32 pixel mapping | Passed |
+| Goal animation GIF | Included in `docs/media/` |
+| Morning recap GIF | Included in `docs/media/` |
+| Integrated controller, odds, and renderer updates | Published to GitHub `main` through commit `6ba4de0` |
+| Updated code deployed and verified on the physical Pi | **Pending** |
 
-Follow the live service log:
-
-```bash
-sudo journalctl -u hockey-scoreboard -f
-```
-
-Restart the service only when intentionally deploying or troubleshooting a production change:
-
-```bash
-sudo systemctl restart hockey-scoreboard
-```
-
-The service is configured to start at boot and to be managed by systemd. Test code changes locally before planning a Pi deployment.
-
-## Current Project Status
-
-The production system has a functioning Raspberry Pi 4 and HUB75 display and supports NHL/PWHL game information, scheduled modes, morning results, goal alerts, and the shared renderer/simulator workflow. The codebase also contains NHL odds-provider functionality.
-
-The current Windows development branch integrates the dual-panel LED controller, NHL pregame odds, animated goal spotlights, morning scorer recaps, postgame Three Stars, and cache-preserving API error handling into the tracked production modules. The implementation has passed 81 offline regression tests, including controller lifecycle, scheduling, odds matching, goal animations, and simulated Raspberry Pi hardware-interface tests. Animated GIF demonstrations of the goal visualization and morning recap are included in this README. These updates have not yet been deployed to the running Raspberry Pi and require physical hardware verification before production release.
-
-Before publishing a commit, review `git status` and the complete diff. Add only intended source, test, and documentation files; do not accidentally include local backups, experimental prototypes, credentials, or `.env` files.
+The Raspberry Pi has an existing running scoreboard installation, but it has **not yet been compared against or upgraded to the latest GitHub version**. In particular, do not assume that the live Pi is displaying the new odds, goal spotlight, morning animation, or Three Stars implementation until the deployment is verified.
 
 ## Roadmap
 
-Potential future improvements include:
+- Compare the installed Raspberry Pi code against the GitHub release and deploy with backups and rollback protection.
+- Validate two-panel wiring, panel order, refresh behavior, and visual readability on actual LED hardware.
+- Observe the newer Three Stars and postgame presentations before deciding on layout changes.
+- Explore richer goal paths, additional statistics, team logos, and optional live tickers or broadcast-style display modes.
+- Consider further geographic or shot-location visualizations only where the available hockey data supports them.
 
-- Support for multiple chained LED panels
-- Additional game statistics and display modes
-- Expanded goal animations
-- Team logos
-- Live score ticker
-- Shot heatmaps
-- Puck-path visualization
-- Broadcast-oriented display modes
+## Repository Hygiene
 
----
-
-## LED Display Demonstrations
-
-The Hockey LED Scoreboard uses a Raspberry Pi to drive two chained 64x32 RGB LED matrix panels, creating a **128x32 pixel display**.
-
-The dual-panel architecture separates game information from contextual visualizations.
-
-- **Left Panel:** NHL/PWHL matchups, live scores, game clocks, goal notifications, and final results.
-- **Right Panel:** Pregame NHL betting odds, rink visualizations, animated goal trajectories, and postgame information.
-
-### Animated Goal Visualization
-
-The scoreboard uses NHL play-by-play event coordinates to generate a simplified visual representation of a scoring play.
-
-When a goal occurs, the right LED panel can display an animated puck trajectory from the recorded goal-event location toward the appropriate net, followed by a goal-location flash.
-
-The left panel continues displaying game information throughout the animation.
-
-![Hockey LED Scoreboard Goal Animation](docs/media/goal_animation.gif)
-
-*Simulation generated using the production Python rendering modules with synthetic game data. The animation illustrates a shot-to-net trajectory rather than reconstructing every pass in the scoring play.*
-
-### Morning Recap Demonstration
-
-The scoreboard includes a morning results mode that rotates through completed games and their goal scorers.
-
-Each scorer is displayed for approximately three seconds, while the second LED panel animates the corresponding shot-to-net trajectory when valid NHL event coordinates are available.
-
-After the final scorer is displayed, the scoreboard advances to the next completed game.
-
-![Hockey LED Scoreboard Morning Recap](docs/media/morning_recap.gif)
-
-*Simulated 128x32 LED output using production rendering modules and synthetic game data. This demonstration includes two games, five goals, and a missing-coordinate fallback.*
-
-### Additional Display Demonstrations
-
-Additional demonstrations are planned for:
-
-- Pregame matchups and live betting odds
-- Live game transitions and score updates
-- Morning recaps featuring completed games and goal scorers
-- Three Stars of the Game presentations
-
-These visualizations will be documented as their display behavior is validated.
+Never commit `.env`, API keys, odds runtime caches, local backups, or experimental applications unintentionally. Review `git status`, the intended file list, and the complete diff before pushing. Historical odds experiments and unrelated desktop tools are outside the production LED controller's tracked release scope.
