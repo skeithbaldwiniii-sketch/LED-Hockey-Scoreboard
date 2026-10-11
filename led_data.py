@@ -284,8 +284,22 @@ def build_nhl_game(game):
 
     game_state = game.get("gameState", "")
 
+    valid_states = {
+        "FUT",
+        "PRE",
+        "LIVE",
+        "CRIT",
+        "FINAL",
+        "OFF",
+    }
+
+    if game_state not in valid_states:
+        raise ValueError(
+            f"Unsupported NHL game state: {game_state!r}"
+        )
+
     # Pregame games may not have recorded scores.
-    allow_missing_scores = game_state == "FUT"
+    allow_missing_scores = game_state in ("FUT", "PRE")
 
     away_score = _parse_game_score(
         game["awayTeam"].get("score"),
@@ -339,7 +353,7 @@ def build_nhl_game(game):
     # PREGAME
     # ========================================================
 
-    if game_state == "FUT":
+    if game_state in ("FUT", "PRE"):
 
         game_data[
             "status"
@@ -914,11 +928,18 @@ def build_pwhl_game(game):
 
     game_status = game.get("game_status", "")
 
+    started = game.get("started")
+
+    is_started = (
+        started == "1"
+        or (type(started) is int and started == 1)
+    )
+
     # Determine game state before validating scores.
     if "Final" in game_status:
         status = "FINAL"
 
-    elif game.get("started") == "1":
+    elif is_started:
         status = "LIVE"
 
     else:

@@ -588,3 +588,90 @@ def test_nhl_final_state_skips_live_goal_processing(monkeypatch):
     # Completed games must not modify live score/goal caches.
     assert led_data._score_cache == original_scores
     assert led_data._goal_cache == original_goals
+
+
+def test_nhl_pre_is_pregame(monkeypatch):
+    """PRE must be pregame, not live, even without scores."""
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(led_data, "_score_cache", {})
+    monkeypatch.setattr(led_data, "_goal_cache", {})
+
+    goal_lookup = Mock()
+    monkeypatch.setattr(
+        led_data, "get_latest_nhl_goal", goal_lookup
+    )
+
+    game = {
+        "id": 999701,
+        "awayTeam": {"abbrev": "BOS"},
+        "homeTeam": {"abbrev": "NYR"},
+        "gameState": "PRE",
+        "startTimeUTC": "2026-10-11T23:00:00Z",
+    }
+
+    result = led_data.build_nhl_game(game)
+
+    assert result["status"] == "PREGAME"
+    assert result["away_score"] == 0
+    assert result["home_score"] == 0
+    assert led_data._score_cache == {}
+    goal_lookup.assert_not_called()
+
+
+def test_nhl_unknown_state_is_rejected(monkeypatch):
+    """Unknown states must not enter live processing."""
+    import pytest
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(led_data, "_score_cache", {})
+    monkeypatch.setattr(led_data, "_goal_cache", {})
+
+    goal_lookup = Mock()
+    monkeypatch.setattr(
+        led_data, "get_latest_nhl_goal", goal_lookup
+    )
+
+    game = {
+        "id": 999702,
+        "awayTeam": {"abbrev": "BOS", "score": 1},
+        "homeTeam": {"abbrev": "NYR", "score": 0},
+        "gameState": "UNKNOWN",
+    }
+
+    with pytest.raises(ValueError):
+        led_data.build_nhl_game(game)
+
+    assert led_data._score_cache == {}
+    goal_lookup.assert_not_called()
+
+
+def test_pwhl_numeric_started_one_is_live(monkeypatch):
+    """Integer 1 should have the same meaning as string '1'."""
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(led_data, "_score_cache", {})
+    monkeypatch.setattr(led_data, "_goal_cache", {})
+
+    goal_lookup = Mock(return_value=None)
+    monkeypatch.setattr(
+        led_data, "get_latest_pwhl_goal", goal_lookup
+    )
+
+    game = {
+        "game_id": 999703,
+        "visiting_team_code": "BOS",
+        "home_team_code": "NY",
+        "visiting_goal_count": "1",
+        "home_goal_count": "0",
+        "game_status": "In Progress",
+        "started": 1,
+    }
+
+    result = led_data.build_pwhl_game(game)
+
+    assert result["status"] == "LIVE"
+    assert result["away_score"] == 1
+    assert result["home_score"] == 0
+    assert led_data._score_cache[999703] == (1, 0)
+    goal_lookup.assert_called_once()
