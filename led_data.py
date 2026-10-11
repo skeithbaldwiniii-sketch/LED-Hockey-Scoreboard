@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 # led_data.py
 # Hockey data layer for the Raspberry Pi LED scoreboard
 # ============================================================
@@ -76,6 +76,33 @@ _goal_cache = {}
 
 
 
+def _extract_nhl_games(payload):
+    """Validate the documented NHL score payload before treating it as fresh."""
+    if not isinstance(payload, dict):
+        raise ValueError("NHL score payload must be a JSON object")
+    games = payload.get("games")
+    if not isinstance(games, list):
+        raise ValueError("NHL score payload is missing a games list")
+    if any(not isinstance(game, dict) for game in games):
+        raise ValueError("NHL score payload contains a non-object game")
+    return games
+
+
+def _extract_pwhl_games(payload):
+    """Validate the HockeyTech schedule payload before treating it as fresh."""
+    if not isinstance(payload, dict):
+        raise ValueError("PWHL schedule payload must be a JSON object")
+    sitekit = payload.get("SiteKit")
+    if not isinstance(sitekit, dict):
+        raise ValueError("PWHL schedule payload is missing SiteKit")
+    games = sitekit.get("Schedule")
+    if not isinstance(games, list):
+        raise ValueError("PWHL schedule payload is missing a Schedule list")
+    if any(not isinstance(game, dict) for game in games):
+        raise ValueError("PWHL schedule payload contains a non-object game")
+    return games
+
+
 def merge_games_with_fetch_status(
     cached_games,
     fetched_nhl,
@@ -138,9 +165,15 @@ def get_nhl_games():
         print(f"NHL API error: {e}")
         return []
 
+    try:
+        raw_games = _extract_nhl_games(data)
+    except ValueError as exc:
+        print(f"NHL API error: {exc}")
+        return []
+
     games = []
 
-    for game in data.get("games", []):
+    for game in raw_games:
         game_data = build_nhl_game(game)
 
         if game_data:
@@ -164,12 +197,13 @@ def get_nhl_games_with_status():
         response = session.get(url, timeout=10)
         response.raise_for_status()
         data = response.json()
+        raw_games = _extract_nhl_games(data)
     except Exception as exc:
         print(f"NHL API error: {exc}")
         return [], False
 
     games = []
-    for game in data.get("games", []):
+    for game in raw_games:
         game_data = build_nhl_game(game)
         if game_data:
             games.append(game_data)
@@ -706,11 +740,11 @@ def get_pwhl_games():
         return []
 
 
-    games = (
-        schedule_data
-        .get("SiteKit", {})
-        .get("Schedule", [])
-    )
+    try:
+        games = _extract_pwhl_games(schedule_data)
+    except ValueError as exc:
+        print(f"PWHL API error: {exc}")
+        return []
 
 
     today = datetime.now(
@@ -754,15 +788,10 @@ def get_pwhl_games_with_status():
         response = session.get(PWHL_SCHEDULE_URL, timeout=10)
         response.raise_for_status()
         schedule_data = response.json()
+        games = _extract_pwhl_games(schedule_data)
     except Exception as exc:
         print(f"PWHL API error: {exc}")
         return [], False
-
-    games = (
-        schedule_data
-        .get("SiteKit", {})
-        .get("Schedule", [])
-    )
 
     today = datetime.now(EST).strftime("%Y-%m-%d")
     normalized_games = []
@@ -1258,10 +1287,11 @@ def get_previous_day_final_games(return_status=False):
 
         response.raise_for_status()
         data = response.json()
+        raw_games = _extract_nhl_games(data)
 
         nhl_ok = True
 
-        for game in data.get("games", []):
+        for game in raw_games:
 
             game_data = build_nhl_game(game)
 
@@ -1299,14 +1329,9 @@ def get_previous_day_final_games(return_status=False):
 
         response.raise_for_status()
         schedule_data = response.json()
+        games = _extract_pwhl_games(schedule_data)
 
         pwhl_ok = True
-
-        games = (
-            schedule_data
-            .get("SiteKit", {})
-            .get("Schedule", [])
-        )
 
         previous_day_string = previous_day.strftime(
             "%Y-%m-%d"

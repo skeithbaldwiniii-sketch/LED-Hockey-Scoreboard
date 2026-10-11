@@ -306,3 +306,55 @@ class TestFetchStatus(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestMalformedSchedulePayloads(unittest.TestCase):
+    def _response(self, payload):
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = payload
+        return response
+
+    def test_nhl_missing_games_key_is_failure_not_successful_empty_schedule(self):
+        response = self._response({"currentDate": "2026-10-10"})
+        with patch.object(led_data.session, "get", return_value=response):
+            games, success = led_data.get_nhl_games_with_status()
+        self.assertEqual(games, [])
+        self.assertFalse(success)
+
+    def test_pwhl_missing_schedule_key_is_failure_not_successful_empty_schedule(self):
+        response = self._response({"SiteKit": {"Teams": []}})
+        with patch.object(led_data.session, "get", return_value=response):
+            games, success = led_data.get_pwhl_games_with_status()
+        self.assertEqual(games, [])
+        self.assertFalse(success)
+
+    def test_malformed_nhl_payload_preserves_cached_nhl_games(self):
+        cached_nhl = {"league": "NHL", "game_id": "cached_nhl"}
+        malformed_nhl = self._response({"currentDate": "2026-10-10"})
+        valid_pwhl = self._response({"SiteKit": {"Schedule": []}})
+        with patch.object(
+            led_data.session,
+            "get",
+            side_effect=[malformed_nhl, valid_pwhl],
+        ):
+            merged, fresh = led_data.get_games_with_fetch_status(
+                cached_games=[cached_nhl], mode="LIVE"
+            )
+        self.assertEqual(merged, [cached_nhl])
+        self.assertEqual(fresh, [])
+
+    def test_malformed_morning_nhl_payload_preserves_cached_nhl_games(self):
+        cached_nhl = {"league": "NHL", "game_id": "cached_morning_nhl"}
+        malformed_nhl = self._response({"currentDate": "2026-10-10"})
+        valid_pwhl = self._response({"SiteKit": {"Schedule": []}})
+        with patch.object(
+            led_data.session,
+            "get",
+            side_effect=[malformed_nhl, valid_pwhl],
+        ):
+            merged, fresh = led_data.get_games_with_fetch_status(
+                cached_games=[cached_nhl], mode="MORNING_RESULTS"
+            )
+        self.assertEqual(merged, [cached_nhl])
+        self.assertEqual(fresh, [])

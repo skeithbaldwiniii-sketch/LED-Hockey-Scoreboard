@@ -80,6 +80,10 @@ TEAM_COLORS = {
     "TOR_PWHL": (0, 32, 91),
     "VAN_PWHL": (0, 88, 122),
     "SEA_PWHL": (153, 214, 214),
+    "DET_PWHL": (0, 110, 190),
+    "HAM_PWHL": (235, 125, 35),
+    "VEG_PWHL": (125, 70, 180),
+    "SJ_PWHL": (0, 150, 125),
 }
 
 
@@ -835,6 +839,14 @@ FONT_3X5 = {
         "000",
     ],
 
+    "+": [
+        "000",
+        "010",
+        "111",
+        "010",
+        "000",
+    ],
+
     ":": [
         "000",
         "010",
@@ -1302,6 +1314,169 @@ def render_live(game):
 
 # ============================================================
 # FINAL
+def render_three_stars(three_stars):
+
+    """
+
+    Render the NHL Three Stars of the Game on a 64x32 frame.
+
+
+
+    Player names are colored by their team's NHL team color.
+
+    Statistics are shown in white.
+
+    """
+
+
+
+    frame = new_frame()
+
+
+
+    draw_text_center(
+
+        frame,
+
+        1,
+
+        "THREE STARS",
+
+        WHITE,
+
+        FONT_3X5
+
+    )
+
+
+
+    if not three_stars:
+
+        return frame
+
+
+
+    for index, star in enumerate(three_stars[:3]):
+
+
+
+        y = 9 + (index * 7)
+
+
+
+        name_data = star.get("name") or {}
+
+        name = name_data.get("default", "")
+
+
+
+        team = star.get("teamAbbrev", "")
+
+        player_color = get_team_color(team, "NHL")
+
+
+
+        name = fit_text(
+
+            name,
+
+            39,
+
+            FONT_3X5,
+
+        )
+
+
+
+        goals = star.get("goals", 0) or 0
+
+        assists = star.get("assists", 0) or 0
+
+        points = star.get("points", 0) or 0
+
+
+
+        if goals and assists:
+
+            stat_text = f"{goals}G {assists}A"
+
+        elif goals:
+
+            stat_text = f"{goals}G"
+
+        elif assists:
+
+            stat_text = f"{assists}A"
+
+        elif points:
+
+            stat_text = f"{points}P"
+
+        else:
+
+            stat_text = ""
+
+
+
+        draw_text(
+
+            frame,
+
+            1,
+
+            y,
+
+            f"{index + 1}",
+
+            player_color,
+
+            FONT_3X5,
+
+        )
+
+
+
+        draw_text(
+
+            frame,
+
+            7,
+
+            y,
+
+            name,
+
+            player_color,
+
+            FONT_3X5,
+
+        )
+
+
+
+        if stat_text:
+
+            draw_text(
+
+                frame,
+
+                49,
+
+                y,
+
+                stat_text,
+
+                WHITE,
+
+                FONT_3X5,
+
+            )
+
+
+
+    return frame
+
+
 # ============================================================
 
 def render_final(game, scorer=None):
