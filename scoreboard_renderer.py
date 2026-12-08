@@ -71,19 +71,19 @@ TEAM_COLORS = {
     "WSH": (200, 16, 46),
     "WPG": (4, 30, 66),
 
-    # PWHL
-    "BOS_PWHL": (0, 0, 0),
-    "MIN_PWHL": (21, 71, 52),
-    "MTL_PWHL": (175, 30, 45),
-    "NY_PWHL": (0, 83, 155),
-    "OTT_PWHL": (196, 18, 48),
-    "TOR_PWHL": (0, 32, 91),
-    "VAN_PWHL": (0, 88, 122),
-    "SEA_PWHL": (153, 214, 214),
-    "DET_PWHL": (0, 110, 190),
-    "HAM_PWHL": (235, 125, 35),
-    "VEG_PWHL": (125, 70, 180),
-    "SJ_PWHL": (0, 150, 125),
+    # PWHL — LED-readable colors, canonical VGS code.
+    "BOS_PWHL": (50, 180, 135),
+    "MIN_PWHL": (157, 104, 230),
+    "MTL_PWHL": (202, 70, 100),
+    "NY_PWHL": (45, 194, 184),
+    "OTT_PWHL": (230, 45, 65),
+    "TOR_PWHL": (75, 128, 235),
+    "SEA_PWHL": (95, 175, 166),
+    "VAN_PWHL": (75, 150, 213),
+    "DET_PWHL": (205, 210, 218),
+    "HAM_PWHL": (230, 132, 70),
+    "VGS_PWHL": (96, 187, 91),
+    "SJ_PWHL": (49, 164, 218),
 }
 
 
@@ -1012,14 +1012,14 @@ def fit_text(text, max_width, font=FONT_5X7, spacing=1):
 # ============================================================
 
 def get_team_color(team, league=None):
+    code = str(team or "").strip().upper()
 
-    if league == "PWHL":
-        key = f"{team}_PWHL"
+    if str(league or "").upper() == "PWHL":
+        if code == "VEG":
+            code = "VGS"
+        return TEAM_COLORS.get(f"{code}_PWHL", WHITE)
 
-        if key in TEAM_COLORS:
-            return TEAM_COLORS[key]
-
-    return TEAM_COLORS.get(team, WHITE)
+    return TEAM_COLORS.get(display_team_name(str(team or "").strip(), "NHL").upper(), WHITE)
 
 
 # ============================================================
@@ -1315,164 +1315,105 @@ def render_live(game):
 # ============================================================
 # FINAL
 def render_three_stars(three_stars):
+    """Render the NHL's ranked Three Stars in a compact 64x32 layout.
 
+    The API list already provides the first/second/third star ordering,
+    so row numbers are omitted. Names use team colors, and statistics
+    are right-aligned in white. Goalies show single-game save percentage
+    in familiar hockey notation, e.g. .947 or 1.000.
     """
-
-    Render the NHL Three Stars of the Game on a 64x32 frame.
-
-
-
-    Player names are colored by their team's NHL team color.
-
-    Statistics are shown in white.
-
-    """
-
-
 
     frame = new_frame()
 
-
-
     draw_text_center(
-
         frame,
-
         1,
-
         "THREE STARS",
-
         WHITE,
-
-        FONT_3X5
-
+        FONT_3X5,
     )
 
-
-
     if not three_stars:
-
         return frame
 
-
-
     for index, star in enumerate(three_stars[:3]):
+        y = 9 + index * 7
 
-
-
-        y = 9 + (index * 7)
-
-
-
-        name_data = star.get("name") or {}
-
-        name = name_data.get("default", "")
-
-
+        name_value = star.get("name") or {}
+        if isinstance(name_value, dict):
+            name = str(name_value.get("default") or "")
+        else:
+            name = str(name_value)
 
         team = star.get("teamAbbrev", "")
-
         player_color = get_team_color(team, "NHL")
 
+        position = str(
+            star.get("position") or star.get("positionCode") or ""
+        ).upper()
 
+        if position in {"G", "GOALIE"}:
+            save_pct = None
+            for key in ("savePctg", "savePercentage", "savePct"):
+                value = star.get(key)
+                if value is None or value == "":
+                    continue
+                try:
+                    candidate = float(value)
+                except (TypeError, ValueError):
+                    continue
+                if 0.0 <= candidate <= 1.0:
+                    save_pct = candidate
+                    break
 
-        name = fit_text(
+            # Fallback for records with per-game saves and shots faced.
+            if save_pct is None:
+                try:
+                    saves = int(star.get("saves"))
+                    shots = int(star.get("shotsAgainst"))
+                    if 0 < shots and 0 <= saves <= shots:
+                        save_pct = saves / shots
+                except (TypeError, ValueError):
+                    pass
 
-            name,
-
-            39,
-
-            FONT_3X5,
-
-        )
-
-
-
-        goals = star.get("goals", 0) or 0
-
-        assists = star.get("assists", 0) or 0
-
-        points = star.get("points", 0) or 0
-
-
-
-        if goals and assists:
-
-            stat_text = f"{goals}G {assists}A"
-
-        elif goals:
-
-            stat_text = f"{goals}G"
-
-        elif assists:
-
-            stat_text = f"{assists}A"
-
-        elif points:
-
-            stat_text = f"{points}P"
-
+            stat_text = (
+                f"{save_pct:.3f}".lstrip("0")
+                if save_pct is not None else ""
+            )
         else:
+            goals = star.get("goals", 0) or 0
+            assists = star.get("assists", 0) or 0
+            points = star.get("points", 0) or 0
 
-            stat_text = ""
+            if goals and assists:
+                stat_text = f"{goals}G {assists}A"
+            elif goals:
+                stat_text = f"{goals}G"
+            elif assists:
+                stat_text = f"{assists}A"
+            elif points:
+                stat_text = f"{points}P"
+            else:
+                stat_text = ""
 
+        # Right-align the statistic against the last LED column.
+        # Leave at least a 2-pixel gap between name and statistic;
+        # use any remaining pixels for the player's name.
+        stat_x = WIDTH - 1 - text_width(stat_text, FONT_3X5) if stat_text else WIDTH
+        name_max_width = max(0, stat_x - 3) if stat_text else WIDTH - 2
+        # Preserve the full surname where removing one optional space
+        # between initial and surname is enough to make it fit.
+        if text_width(name, FONT_3X5) > name_max_width:
+            compact_name = name.replace(". ", ".")
+            if text_width(compact_name, FONT_3X5) <= name_max_width:
+                name = compact_name
+        name = fit_text(name, name_max_width, FONT_3X5)
 
-
-        draw_text(
-
-            frame,
-
-            1,
-
-            y,
-
-            f"{index + 1}",
-
-            player_color,
-
-            FONT_3X5,
-
-        )
-
-
-
-        draw_text(
-
-            frame,
-
-            7,
-
-            y,
-
-            name,
-
-            player_color,
-
-            FONT_3X5,
-
-        )
-
-
+        if name:
+            draw_text(frame, 1, y, name, player_color, FONT_3X5)
 
         if stat_text:
-
-            draw_text(
-
-                frame,
-
-                49,
-
-                y,
-
-                stat_text,
-
-                WHITE,
-
-                FONT_3X5,
-
-            )
-
-
+            draw_text(frame, stat_x, y, stat_text, WHITE, FONT_3X5)
 
     return frame
 

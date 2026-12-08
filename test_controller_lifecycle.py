@@ -71,12 +71,14 @@ def test_live_game_lifecycle_without_hardware(monkeypatch):
         "homeTeam": {"abbrev": "NYR", "score": 1},
         "summary": {
             "threeStars": [
-                {"name": {"default": "Player Two"}}
+                {"name": {"default": "Player Two"}},
+                {"name": {"default": "Player One"}},
+                {"name": {"default": "Player Three"}}
             ]
         },
     }
 
-    def fake_get(url, timeout):
+    def fake_get(url, timeout, **kwargs):
         lookups.append(url)
         return SimpleNamespace(
             status_code=200,
@@ -154,7 +156,7 @@ def test_live_game_lifecycle_without_hardware(monkeypatch):
         ("game", "LIVE"), ("goal", 222)
     )
     assert frames[3] == (
-        ("final", 12345), ("stars", 1)
+        ("final", 12345), ("stars", 3)
     )
     assert frames[4] == ("closed", None)
     assert len(lookups) == 1

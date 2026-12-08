@@ -99,12 +99,20 @@ def test_live_pregame_right_panel_respects_league(
         lambda seconds: None,
     )
 
+    monkeypatch.setattr(
+        led_hockey.PWHLStandingsSnapshot, "refresh_if_due", lambda self: False
+    )
+    monkeypatch.setattr(
+        led_hockey, "render_pwhl_standings", lambda game, standings: "standings"
+    )
+
     led_hockey.main()
 
     assert calls[0][0] is left_frame
-    assert calls[0][1] is (
-        odds_frame if should_show_odds else rink_frame
-    )
+    if should_show_odds:
+        assert calls[0][1] is odds_frame
+    else:
+        assert calls[0][1] == "standings"
     assert calls[1] == "closed"
     assert odds_instances[0].get_for_game.call_count == int(
         should_show_odds

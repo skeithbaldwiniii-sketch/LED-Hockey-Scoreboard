@@ -1,2 +1,3 @@
 requests
 certifi
+tzdata; platform_system == "Windows"

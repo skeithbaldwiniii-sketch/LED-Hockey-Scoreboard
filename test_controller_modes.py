@@ -76,6 +76,13 @@ def test_mode_transitions_reset_games_and_blank_off(monkeypatch):
         led_hockey.time, "sleep", lambda seconds: None
     )
 
+    monkeypatch.setattr(
+        led_hockey.PWHLStandingsSnapshot, "refresh_if_due", lambda self: False
+    )
+    monkeypatch.setattr(
+        led_hockey, "render_pwhl_standings", lambda game, standings: "standings"
+    )
+
     led_hockey.main()
 
     assert fetches == [
@@ -88,6 +95,6 @@ def test_mode_transitions_reset_games_and_blank_off(monkeypatch):
         "draw", "clear", "draw", "draw", "close"
     ]
 
-    assert events[0][1:] == (("live", 1), "rink")
+    assert events[0][1:] == (("live", 1), "standings")
     assert events[2][1:] == (("morning", 2), "rink")
-    assert events[3][1:] == (("live", 3), "rink")
+    assert events[3][1:] == (("live", 3), "standings")

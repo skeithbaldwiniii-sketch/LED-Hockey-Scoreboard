@@ -117,6 +117,12 @@ def test_final_game_spotlight_behavior(monkeypatch):
         ),
     )
 
+    monkeypatch.setattr(
+        led_hockey, "render_final", lambda game: ("game", game["status"])
+    )
+    monkeypatch.setattr(
+        led_hockey.ThreeStarsTracker, "poll_due", lambda self: None
+    )
     led_hockey.main()
 
     assert len(frames) == 3
@@ -127,14 +133,14 @@ def test_final_game_spotlight_behavior(monkeypatch):
         ("card", 111),
     )
 
-    # Current behavior: FINAL retains the latest goal card.
+    # New behavior: NHL FINAL enters pending Three Stars presentation.
     assert frames[1] == (
-        ("game", "FINAL"),
-        ("card", 111),
+        ("game", "POSTGAME"),
+        ("rink", {}),
     )
 
-    # If FINAL has no latest_goal, show the idle rink.
+    # The pending postgame stays visible even when latest_goal disappears.
     assert frames[2] == (
-        ("game", "FINAL"),
+        ("game", "POSTGAME"),
         ("rink", {}),
     )

@@ -20,6 +20,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import requests
+from http_config import CA_BUNDLE
 
 
 # ============================================================
@@ -528,6 +529,7 @@ def fetch_nhl_odds():
             "oddsFormat": "american",
         },
         timeout=30,
+        verify=CA_BUNDLE,
     )
 
     response.raise_for_status()

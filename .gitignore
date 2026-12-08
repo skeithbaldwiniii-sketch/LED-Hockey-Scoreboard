@@ -72,3 +72,6 @@ hardware_test/
 
 # Local odds API runtime cache
 odds_cache.json
+
+# Generated controller diagnostics
+diagnostics/

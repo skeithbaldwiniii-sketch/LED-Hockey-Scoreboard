@@ -21,12 +21,21 @@
 
 import time
 import requests
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+
+from three_stars_tracker import ThreeStarsTracker
 
 from led_data import get_games_with_fetch_status
+from http_config import CA_BUNDLE
 
 from scheduler import get_display_mode
 
 from odds_provider import OddsSnapshot
+from pwhl_game_coordinate_cache import PWHLMorningCoordinateCache
+from pwhl_final_goal_cache import PWHLFinalGoalCache
+from pwhl_standings_cache import PWHLStandingsSnapshot
+from pwhl_standings_renderer import render_pwhl_standings
 from odds_renderer import (
     render_odds,
     render_odds_unavailable,
@@ -60,7 +69,7 @@ GOAL_ALERT_SECONDS = 8
 # ============================================================
 
 def build_goal_animation_path(goal):
-    """Build a shot-to-net path from actual NHL event coordinates."""
+    """Build an approximate shot-to-net path from reported event coordinates."""
     if not isinstance(goal, dict):
         return None
 
@@ -105,13 +114,29 @@ def main():
     print()
 
     games = []
-    postgame_games = {}
+    schedule_games = []
+    three_stars_tracker = ThreeStarsTracker(
+        log_path=Path(__file__).resolve().parent
+        / "diagnostics" / "three_stars_controller.csv",
+    )
+    postgame_games = three_stars_tracker.records
     current_index = 0
 
     last_data_refresh = 0
     last_carousel_change = time.monotonic()
 
     odds_snapshot = OddsSnapshot()
+    pwhl_coordinate_cache = PWHLMorningCoordinateCache()
+    pwhl_final_cache = PWHLFinalGoalCache()
+
+    # Separate, nonblocking PWHL standings worker.
+    pwhl_snapshot = PWHLStandingsSnapshot()
+    pwhl_executor = ThreadPoolExecutor(
+        max_workers=1,
+        thread_name_prefix="pwhl-standings",
+    )
+    pwhl_future = None
+    pwhl_next_submit_at = 0.0
 
     # Morning-results scorer carousel.
     morning_scorer_index = 0
@@ -163,6 +188,7 @@ def main():
 
                 # Reset display state when changing modes.
                 games = []
+                schedule_games = []
                 current_index = 0
                 last_data_refresh = 0
                 last_carousel_change = time.monotonic()
@@ -186,7 +212,7 @@ def main():
                 # from returning to the next day's live carousel.
                 if mode == "OFF" and previous_mode != "OFF":
                     expired_count = len(postgame_games)
-                    postgame_games.clear()
+                    three_stars_tracker.clear()
                     if expired_count:
                         print(
                             "Cleared retained post-game entries:",
@@ -231,7 +257,7 @@ def main():
                     # ------------------------------------------------
 
                     new_games, fresh_games = get_games_with_fetch_status(
-                        cached_games=games,
+                        cached_games=schedule_games,
                         mode=mode,
                     )
 
@@ -261,7 +287,54 @@ def main():
                     except Exception as exc:
                         print(
                             "Odds refresh error:",
-                            exc
+                            type(exc).__name__
+                        )
+
+                    # ------------------------------------------------
+                    # PWHL STANDINGS BACKGROUND REFRESH
+                    # ------------------------------------------------
+
+                    if pwhl_future is not None and pwhl_future.done():
+                        success = False
+
+                        try:
+                            success = bool(pwhl_future.result())
+                            if success:
+                                print(
+                                    "PWHL standings refreshed:",
+                                    len(pwhl_snapshot.get_standings()),
+                                    "teams",
+                                )
+                            elif pwhl_snapshot.last_error:
+                                print(
+                                    "PWHL standings refresh failed:",
+                                    pwhl_snapshot.last_error,
+                                )
+                        except Exception as exc:
+                            print("PWHL worker error:", exc)
+                        finally:
+                            pwhl_future = None
+                            pwhl_next_submit_at = (
+                                time.monotonic()
+                                + (1800 if success else 300)
+                            )
+
+                    eligible_pwhl = (
+                        mode == "LIVE"
+                        and any(
+                            g.get("league") == "PWHL"
+                            and g.get("status") == "PREGAME"
+                            for g in new_games
+                        )
+                    )
+
+                    if (
+                        eligible_pwhl
+                        and pwhl_future is None
+                        and time.monotonic() >= pwhl_next_submit_at
+                    ):
+                        pwhl_future = pwhl_executor.submit(
+                            pwhl_snapshot.refresh_if_due
                         )
 
                     # =================================================
@@ -274,9 +347,7 @@ def main():
 
                         for game in fresh_games:
 
-                            # Goal alerts apply only to actively playing games.
-                            # The scoreboard can be in LIVE mode while individual
-                            # games are PREGAME or FINAL.
+                            # FINAL games must not produce new-goal alerts.
                             if game.get("status") != "LIVE":
                                 continue
 
@@ -354,6 +425,14 @@ def main():
                                 ] = goal_id
 
                     # ------------------------------------------------
+                    # Begin postgame monitoring as soon as a FINAL NHL
+                    # game appears, even if it stays in the schedule.
+                    # ------------------------------------------------
+                    if mode == "LIVE":
+                        for completed_game in fresh_games:
+                            three_stars_tracker.observe_final(completed_game)
+
+                    # ------------------------------------------------
                     # Detect NHL games that disappeared from the active
                     # game list. Verify them through the Gamecenter
                     # landing endpoint before retaining them as
@@ -396,6 +475,7 @@ def main():
                                 landing_response = requests.get(
                                     landing_url,
                                     timeout=10,
+                                    verify=CA_BUNDLE,
                                 )
 
                                 if landing_response.status_code != 200:
@@ -425,40 +505,21 @@ def main():
                                     )
                                     continue
 
-                                away_team = landing_data.get("awayTeam", {})
-                                home_team = landing_data.get("homeTeam", {})
-
-                                postgame_games[game_id] = {
-                                    "game": {
-                                        "game_id": game_id,
-                                        "league": "NHL",
-                                        "away": away_team.get("abbrev"),
-                                        "home": home_team.get("abbrev"),
-                                        "away_score": away_team.get("score", 0),
-                                        "home_score": home_team.get("score", 0),
-                                        "status": "POSTGAME",
-                                    },
-                                    "landing": landing_data,
-                                }
-
-                                print(
-                                    "POST-GAME STORED:",
-                                    game_id,
-                                    game_state,
-                                    landing_data.get(
-                                        "awayTeam", {}
-                                    ).get("abbrev"),
-                                    landing_data.get(
-                                        "awayTeam", {}
-                                    ).get("score"),
-                                    "-",
-                                    landing_data.get(
-                                        "homeTeam", {}
-                                    ).get("score"),
-                                    landing_data.get(
-                                        "homeTeam", {}
-                                    ).get("abbrev"),
+                                record = (
+                                    three_stars_tracker.observe_disappeared_landing(
+                                        game_id, landing_data,
+                                    )
                                 )
+                                if record:
+                                    print(
+                                        "POST-GAME STORED:", game_id,
+                                        game_state,
+                                        record["game"].get("away"),
+                                        record["game"].get("away_score"),
+                                        "-",
+                                        record["game"].get("home_score"),
+                                        record["game"].get("home"),
+                                    )
 
                             except Exception as exc:
 
@@ -467,6 +528,11 @@ def main():
                                     game_id,
                                     exc,
                                 )
+
+                    if mode == "LIVE":
+                        # Bounded retries: at most two landing requests
+                        # per refresh, approximately once/minute/game.
+                        three_stars_tracker.poll_due()
 
                     # ------------------------------------------------
                     # Replace current game list.
@@ -482,9 +548,23 @@ def main():
                             current_index
                         ].get("game_id")
 
+                    # Ready/pending postgame state takes precedence over
+                    # a FINAL entry still present in the daily schedule.
+                    schedule_games = list(new_games)
                     carousel_games = list(new_games)
+                    for index, incoming_game in enumerate(new_games):
+                        record = (
+                            postgame_games.get(incoming_game.get("game_id"))
+                            if incoming_game.get("league") == "NHL"
+                            and mode == "LIVE"
+                            else None
+                        )
+                        if record and incoming_game.get("status") == "FINAL":
+                            carousel_games[index] = record["game"]
 
-                    for postgame in postgame_games.values():
+                    for postgame in (
+                        postgame_games.values() if mode == "LIVE" else ()
+                    ):
                         postgame_game = postgame.get("game")
 
                         if not postgame_game:
@@ -573,6 +653,16 @@ def main():
                     )
 
                 last_data_refresh = now
+
+            # ====================================================
+            # PWHL GAME GOAL COORDINATES
+            # ====================================================
+
+            if mode in ("MORNING_RESULTS", "LIVE"):
+                pwhl_coordinate_cache.tick(games)
+
+                if mode == "LIVE":
+                    pwhl_final_cache.tick(games)
 
             # ====================================================
             # NO GAMES
@@ -746,13 +836,10 @@ def main():
                 )
 
                 if postgame:
-                    landing_data = postgame.get("landing", {})
-                    summary = landing_data.get("summary", {})
-                    three_stars = summary.get("threeStars") or []
-
-                    rink_frame = render_three_stars(
-                        three_stars
-                    )
+                    if postgame.get("ready"):
+                        rink_frame = render_three_stars(
+                            postgame["stars"]
+                        )
 
             # ------------------------------------------------
             # PREGAME ODDS
@@ -764,6 +851,15 @@ def main():
             # If the odds do not match the exact game identity
             # and start time, show ODDS UNAVAILABLE.
             # ------------------------------------------------
+            if (
+                mode != "MORNING_RESULTS"
+                and game.get("league") == "PWHL"
+                and game.get("status") == "PREGAME"
+            ):
+                rink_frame = render_pwhl_standings(
+                    game, pwhl_snapshot.get_standings(),
+                )
+
             if (
                 mode != "MORNING_RESULTS"
                 and game.get("league") == "NHL"
@@ -789,12 +885,26 @@ def main():
 
                 if goals:
                     scorer = goals[morning_scorer_index]
+
+                    if game.get("league") == "PWHL":
+                        scorer = pwhl_coordinate_cache.enrich(
+                            game.get("game_id"),
+                            scorer,
+                        )
+
+                    path = build_goal_animation_path(scorer)
+
                     scorer_key = (
                         game.get("league"),
                         game.get("game_id"),
                         scorer.get("goal_id"),
                         morning_scorer_index,
                         scorer.get("scorer"),
+                        (
+                            bool(path)
+                            if game.get("league") == "PWHL"
+                            else None
+                        ),
                     )
 
                     if scorer_key != morning_animation_key:
@@ -802,7 +912,6 @@ def main():
                         morning_animation_started = time.monotonic()
                         last_morning_change = morning_animation_started
 
-                    path = build_goal_animation_path(scorer)
                     elapsed = (
                         time.monotonic() - morning_animation_started
                     )
@@ -835,20 +944,45 @@ def main():
             ):
                 latest_goal = game.get("latest_goal")
 
+                if game.get("league") == "PWHL":
+
+                    if game.get("status") == "FINAL":
+                        recovered = pwhl_final_cache.get_latest_goal(
+                            game.get("game_id")
+                        )
+                        if recovered:
+                            latest_goal = recovered
+
+                    if latest_goal:
+                        latest_goal = pwhl_coordinate_cache.enrich(
+                            game.get("game_id"),
+                            latest_goal,
+                        )
+
                 if latest_goal:
+                    candidate_path = build_goal_animation_path(
+                        latest_goal
+                    )
+
                     goal_key = (
                         game.get("league"),
                         game.get("game_id"),
                         latest_goal.get("goal_id"),
                     )
 
+                    # Restart a PWHL spotlight when its delayed
+                    # shot coordinates become available.
+                    if game.get("league") == "PWHL":
+                        goal_key += (
+                            tuple(candidate_path[0])
+                            if candidate_path else None,
+                        )
+
                     if goal_key != spotlight_key:
                         spotlight_key = goal_key
                         spotlight_phase = "CARD_INITIAL"
                         spotlight_phase_started = time.monotonic()
-                        goal_animation_path = build_goal_animation_path(
-                            latest_goal
-                        )
+                        goal_animation_path = candidate_path
 
                     elapsed = time.monotonic() - spotlight_phase_started
 
@@ -898,6 +1032,9 @@ def main():
                     rink_frame = idle_rink_frame
 
             display.draw_dual_frame(frame, rink_frame)
+            if mode == "LIVE" and game.get("status") == "POSTGAME":
+                # Only record presentation after the physical draw returns.
+                three_stars_tracker.record_displayed(game.get("game_id"))
 
             # Small delay prevents the loop
             # from hammering the CPU.
@@ -910,6 +1047,13 @@ def main():
 
     finally:
 
+        pwhl_final_cache.close()
+        pwhl_coordinate_cache.close()
+
+        pwhl_executor.shutdown(
+            wait=False,
+            cancel_futures=True,
+        )
         display.close()
 
         print("LED display cleared.")

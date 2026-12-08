@@ -3,8 +3,8 @@
 # Hockey data layer for the Raspberry Pi LED scoreboard
 # ============================================================
 
-import os
 import requests
+from http_config import CA_BUNDLE
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -49,16 +49,7 @@ PWHL_PBP_URL = (
 
 session = requests.Session()
 
-if os.name == "nt":
-    # Windows
-    import certifi
-    session.verify = certifi.where()
-else:
-    # Linux / Raspberry Pi
-    system_ca = "/etc/ssl/certs/ca-certificates.crt"
-
-    if os.path.exists(system_ca):
-        session.verify = system_ca
+session.verify = CA_BUNDLE
 
 
 # ============================================================
