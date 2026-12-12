@@ -106,7 +106,8 @@ The intended dual-panel setup uses:
 
 - Raspberry Pi 4 Model B (4 GB)
 - Two 64×32 HUB75 RGB LED panels (Waveshare P5 panel family)
-- Appropriate HUB75 connection hardware and an adequately sized external 5 V power supply for the connected panels
+- GPIO ribbon connection to the first HUB75 panel; a HUB75 chain ribbon connects the panels
+- Two dedicated 5 V panel power supplies (one per panel), plus a separate Raspberry Pi power supply
 - [`rpi-rgb-led-matrix`](https://github.com/hzeller/rpi-rgb-led-matrix) for LED output
 
 The tracked `led_pi.py` backend configures the following settings:
@@ -123,6 +124,23 @@ The tracked `led_pi.py` backend configures the following settings:
 | Hardware pulsing | Disabled |
 
 `PiLEDDisplay.draw_dual_frame()` maps the left frame to **x=0–63** and the right frame to **x=64–127**. Mock-driver regression tests validate both panel boundaries, dimensions, clearing, and out-of-bounds pixel handling. The November Pi installation has been observed running normally on the physical panels. The reconciled December source still requires its own on-device deployment and validation.
+
+### Hardware wiring overview
+
+The physical signal chain enters the right-hand panel first and continues to the left-hand panel. Each panel has its own 5 V supply; the Raspberry Pi is independently powered.
+
+```mermaid
+flowchart RL
+    PI["Raspberry Pi 4"] -->|GPIO ribbon| RIGHT["Right panel<br/>64 x 32 HUB75<br/>First in chain"]
+    RIGHT -->|HUB75 OUT to IN| LEFT["Left panel<br/>64 x 32 HUB75<br/>Second in chain"]
+    PR["5 V supply A"] -->|5 V and return| RIGHT
+    PL["5 V supply B"] -->|5 V and return| LEFT
+    PP["Pi power supply"] --> PI
+```
+
+The signal connections require a common ground reference. The separate positive supply outputs are not intended to be paralleled. This is a conceptual wiring diagram, not a GPIO pinout or an electrically verified schematic.
+
+See [Hardware wiring and power arrangement](docs/hardware.md) for the signal chain, grounding requirements and display-coordinate relationship.
 
 ## Software Architecture
 
