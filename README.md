@@ -126,43 +126,34 @@ The tracked `led_pi.py` backend configures the following settings:
 
 ## Software Architecture
 
-```text
- NHL + PWHL schedules             NHL odds API
-           |                           |
-       led_data.py              odds_provider.py
-  (validate + cache status)            |
-           +---------------------------+
-                       |
-                 led_hockey.py <---- scheduler.py
-                       |
-    +------------------+------------------------+
-    |                  |                        |
- PWHL standings    PWHL goal/final caches   NHL Three Stars
- provider + cache  (background workers)      tracker + polling
-    |                  |                        |
-    +------------------+------------------------+
-                       |
-    +------------------+------------------------+
-    |                  |                        |
- scoreboard_renderer  led_rink_renderer     odds/standings
-    |                  |                     renderers
-    v                  +------------+-----------+
- 64x32 left                         v
- game frame                     64x32 right frame
-    +-------------------------------+
-                       |
-              PiLEDDisplay(chain=2)
-                       |
-               128x32 HUB75 chain
+The scoreboard separates API ingestion, display scheduling, cached enrichment, pixel rendering, and hardware output. The diagram describes the tracked Release 3.0 RC1 source, not a verified deployment of that release to the Pi.
+
+```mermaid
+flowchart TD
+    NHL["NHL API"] --> DATA["Game data<br/>led_data.py"]
+    PWHL["PWHL / HockeyTech"] --> DATA
+    NHL --> STARS["Three Stars tracker<br/>bounded polling"]
+    PWHL --> WORK["PWHL background workers<br/>standings, coordinates, final goals"]
+    ODDSAPI["Odds API"] --> ODDS["Odds snapshot<br/>odds_provider.py"]
+    DATA -->|Merged and fresh games| CTRL["Controller<br/>led_hockey.py"]
+    STARS -->|Postgame records| CTRL
+    WORK -->|Cached enrichment| CTRL
+    ODDS -->|Matched markets| CTRL
+    SCHED["scheduler.py<br/>OFF / MORNING_RESULTS / LIVE"] --> CTRL
+    CTRL --> LEFT["Game and scorer renderer<br/>64 x 32 left frame"]
+    CTRL --> RIGHT["Odds, standings, stars,<br/>goal card or rink<br/>64 x 32 right frame"]
+    LEFT --> DRIVER["PiLEDDisplay.draw_dual_frame"]
+    RIGHT --> DRIVER
+    DRIVER --> PANEL["128 x 32 HUB75 display"]
 ```
 
-Key modules include `led_data.py` (API data, validation, and fetch status), `scheduler.py` (display modes), `scoreboard_renderer.py` (game, scorer, and Three Stars frames), `led_rink_renderer.py` (rink and puck trajectory), `odds_provider.py` / `odds_renderer.py` (pregame odds), `led_hockey.py` (production controller), and `led_pi.py` (physical display interface).
+- **Data integrity:** the status-aware fetch contract keeps validated schedule data separate from fresh-data side effects and the NHL postgame display projection. A failed league refresh retains that league's cached games.
+- **Concurrency:** PWHL standings and goal-enrichment requests use background workers. Schedule retrieval, odds refreshes and bounded Three Stars polling run in the controller's data-refresh path.
+- **Transport:** HTTP clients share `http_config.py` for verified HTTPS on Windows and Linux; odds credentials remain outside the tracked source.
+- **Rendering:** `scoreboard_renderer.py`, `led_rink_renderer.py`, `odds_renderer.py` and `pwhl_standings_renderer.py` produce pixel buffers independently of the physical matrix driver.
+- **Development:** `led_simulator.py` is a separate single-panel Tkinter preview using shared data and rendering helpers. Offline tests and the README media generator exercise the tracked renderers without the Pi driver. They are not a full hardware simulation.
 
-The controller obtains `merged_games` and `fresh_games` from `get_games_with_fetch_status()`. `merged_games` preserves cached games for a league whose fetch fails; `fresh_games` contains only successfully fetched data eligible for new-goal detection. Rendering modules produce 64×32 pixel buffers without requiring the physical matrix driver; `PiLEDDisplay.draw_dual_frame()` combines the left and right frames for the two-panel chain.
-
-The controller keeps the validated schedule cache separate from the `POSTGAME` display projection. Only fresh LIVE game data is eligible to trigger new-goal alerts. The PWHL standings worker and goal-coordinate/final caches do not perform HTTP requests inside the render loop; the NHL Three Stars tracker polls a bounded number of games on data refreshes.
-
-The Windows simulator can be used for layout work without launching the Pi controller.
+See [Architecture and data flow](docs/architecture.md) for the detailed fetch-recovery diagram, worker policies, display routing diagram, and verification boundaries.
 
 ## NHL Pregame Odds
 
