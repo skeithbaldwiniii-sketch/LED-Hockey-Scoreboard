@@ -30,6 +30,55 @@ Morning-results mode rotates through completed games and their scorers. Each sco
 
 *Simulated output from the production renderers using two fictional games, five scorer presentations, and a missing-coordinate example. The GIF's playback is illustrative rather than a capture of the Pi service.*
 
+### NHL pregame odds
+
+![NHL pregame matchup and odds](docs/media/nhl_pregame_odds.png)
+
+The right panel displays the moneyline, shared puck-line spread and over/under total for an NHL pregame matchup. Prices are colored by team; the displayed odds are fictional examples, not current market prices.
+
+### PWHL pregame standings
+
+![PWHL matchup with team records and conference ranks](docs/media/pwhl_pregame_standings.png)
+
+The right panel displays each team's W–L–OTL record and conference rank (`R2`, `R5`) when available. The left panel shows the matchup and scheduled start time.
+
+### PWHL live goal spotlight
+
+![PWHL goal card and animated shot-to-net path](docs/media/pwhl_goal_spotlight.gif)
+
+The right panel presents the scorer, assists, period and clock, animates the estimated shot-to-net path, then returns to the goal card. The left panel continues to show the game score and clock.
+
+### NHL postgame Three Stars
+
+![NHL final score and Three Stars](docs/media/nhl_three_stars.png)
+
+The final score remains visible while the right panel presents the three ranked players, with skater goals and assists or a goalie's single-game save percentage.
+
+*The new demonstrations use the actual Release 3.0 RC1 rendering functions, fictional game data, and nearest-neighbor scaling of the logical 128×32 display. They are not recordings of physical hardware, live games or API requests.*
+
+<details>
+<summary>Additional display states and recovery behavior</summary>
+
+#### PWHL live scoreboard
+
+![PWHL live score, clock and idle rink](docs/media/pwhl_live_score.png)
+
+#### PWHL latest-goal card
+
+![PWHL scorer, assists and goal time](docs/media/pwhl_latest_goal.png)
+
+#### PWHL completed-game goal recovery
+
+![PWHL final score with a recovered goal spotlight](docs/media/pwhl_final_goal_recovery.gif)
+
+This illustrative sequence shows the idle rink before recovered goal metadata is available, followed by the goal card and animation. The simulated wait is not a measured API recovery time.
+
+#### NHL odds unavailable
+
+![NHL pregame matchup with unavailable odds fallback](docs/media/nhl_odds_unavailable.png)
+
+</details>
+
 ## Features
 
 - NHL and PWHL schedules, game states, scores, team colors, periods, and clocks
